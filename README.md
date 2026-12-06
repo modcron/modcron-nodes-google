@@ -1,0 +1,154 @@
+# modcron-nodes-google
+
+Modcron plugin: Google nodes, over Google's REST APIs. No Google SDK: the JDK HTTP client and Jackson only.
+
+Package `com.modcron.nodes.google`, artifact `com.modcron:modcron-nodes-google`, version `0.3.0`.
+
+## Install
+
+Needs a Modcron server whose Node API version matches this plugin's (the jar's manifest names the Node API it was built for).
+
+1. Get `modcron-nodes-google-<version>.jar` from this repository's GitHub releases.
+2. Put it in the server's plugins folder, which is `plugins` inside the server's data directory (`modcron.data-dir`) unless the `modcron.plugins-dir` setting (`MODCRON_PLUGINS_DIR`) names another one, and restart the server. Every jar in that folder loads at start.
+3. Or, on a running server, use the Plugins tab: upload the jar, or install it from its GitHub release.
+
+A plugin catalogue will later replace the manual download. A plugin is Java code that runs with the server's full rights, so install only jars you trust.
+
+## Node types
+
+| Node type | Kind | What it does |
+|---|---|---|
+| Gmail | processing | list and search, get, attachments, send, reply, draft, modify labels (read, archive, star, trash), delete, labels |
+| Gmail In | trigger | one message per new mail with a label or matching a search, from the history API |
+| Google Calendar | processing | list events in a range, get, create, update, delete, quick add, free/busy, calendars |
+| Google Calendar In | trigger | one message per created, changed or cancelled event (sync tokens), or a set time before an event starts |
+| Google API Request | processing | any call under googleapis.com, signed with the service; JSON or attachment body; paging followed on request |
+| Google Drive | processing | list, get, download (export of Google documents), upload (resumable for big files), create folder, move, copy, trash, delete, share |
+| Google Drive In | trigger | one message per created or changed file (changes API) |
+| Google Sheets | processing | read a range, write a range, append rows (optionally matched to the header row), clear, list tabs |
+| Google Contacts | processing | People API: list, search, get, create, update, delete |
+| Google Tasks | processing | task lists and tasks: list, get, create, update, complete, delete, clear |
+
+The triggers poll. The interval is a setting on each (default 60 seconds, at least 5); the cursor (Gmail history id,
+Calendar sync token, Drive page token) is kept in node context, so a restart carries on without missing or repeating.
+Polling runs on the engine's schedule, and once at once when the trigger starts. A disabled trigger is stopped: it does
+not poll and does not call Google at all (also not once at its start, if it is deployed disabled). Enabling a poller
+polls at once and catches up from where it stopped: the saved place is in node context, which a disable keeps, so
+nothing is missed or sent twice. If it is disabled part-way through a poll, what was not yet sent is found again after
+the enable (the saved place did not move).
+
+**The saved place belongs to one account.** Beside it the node context keeps which account the service is signed in
+as (`google.account`), read with a call each trigger already makes, with the scopes it already needs (no scope is added):
+Gmail In, the profile's `emailAddress` (`users/me/profile`); Calendar In, the id of the primary calendar
+(`calendars/primary`, which is the account's address); Drive In, Drive's `about.user.permissionId`. It is read once per
+access token (so about once an hour, when the server renews the token, and at once after a new sign-in), before each
+poll's first call that uses the saved place, and every call of that poll is signed with the token it was read with: if
+Google refuses that token part-way (401 or 403) and the server's current token is another one, its account is read
+before it is used, and a different account ends the poll there. If the service is now signed in as a different account,
+the place and what goes with it (Gmail In's mail to send and recent ids, Calendar In's recent ids) are dropped and the
+trigger starts afresh as on its first run: with *First run* `from-now` what happened in between is skipped, with
+`existing` the new account's mail or upcoming events are sent again; Drive In always starts from now. It says so once:
+one info line in the node log and the node's alarm, until the next poll that works, naming both ("The service 'x' is now
+signed in as a different account (… → …): starting afresh"). A place saved before this check (no account beside it)
+adopts the account seen at its first check, quietly, and is kept: an upgrade loses and repeats nothing. A read that fails
+is a failed poll like any other (Google cannot be reached, or the service may need signing in again) and the saved place
+is not used. If Google refuses the read itself (403 or 404, for example with narrower scopes such as `calendar.events`),
+the account cannot be read: the check is off for that token, the place is used as before, and the node log says so once
+(info). If an account had been recorded and the new token's cannot be read (for example Calendar In on another
+calendar, signed in as an account with no primary calendar), it may be another account: the place is dropped once,
+with the info line and the alarm as for a switch ("… → an account that cannot be read"), and the check is off after
+that. Gmail and Calendar give an address, which can change (a renamed account): the trigger then starts afresh once.
+
+A failed poll is one of three kinds:
+
+- **Google cannot be reached** (no connection, DNS, a timeout, 429 or a rate-limit 403, **any 5xx**): the trigger
+  never stops and never skips an item. It tries again after 2, 4, 8 ... seconds, at most 15 minutes, skipping the
+  scheduled polls in between, with a warn line per try. The node's alarm is raised at every failed try (it shows under
+  alarms, with an event at its start and end), and the node log has one error line when the outage begins ("Gmail In
+  has not reached Google since 01:02 UTC (...); still retrying") and one info line when it ends ("... reached Google
+  again after 42 minutes"). An answer from Google, even an error, ends the outage.
+- **The service may need signing in again** (401 after a fresh token was tried, 403 after a fresh token, or the
+  engine's "Service 'x' is not signed in"): the alarm is raised at once ("The service 'x' may need signing in again:
+  ..."; for a 403 it names both causes: signing in again, or no rights to that mailbox, calendar or folder) and
+  polling goes on at the normal interval, since a consent can take a while at a first sign-in. After 5 in a row the
+  trigger is reported as failed, saying it needs signing in again.
+- **Stuck at the saved place** (anything else, such as a 400 or an answer that cannot be read): after 5 failures in a
+  row at the same saved place with the same error (the same status code, status and reason, not the whole text) the
+  trigger is reported as failed.
+- **The node's context is full** (the share set by `modcron.context.memory`; the engine refuses a write that would grow
+  it with `ContextFull`): the place (cursor, sync token, page token, the recent ids) cannot be saved. This is handled like
+  storage that cannot be reached, not as a failed poll: the node's alarm says "Context is full: the trigger's place could
+  not be saved", the poll ends with the saved place where it was, it does **not** count towards the 5 in a row, and the
+  next poll tries again; the next poll that works clears the alarm. Nothing is lost (the place did not move) and nothing
+  is sent twice while the node runs: what a poll already sent from the page (Gmail In's and Calendar In's recent ids,
+  Drive In's changes of the page) is kept in memory and skipped when the page is read again. Only a reset, deploy or
+  restart of the trigger while the context is still full forgets that memory, and then the page is sent again (at least
+  once). Free room in the context or raise `modcron.context.memory` to end it.
+
+Every poll that works clears the alarm. Gmail In skips a mail only when it can never be sent: Gmail refuses its id
+(400), it is over the 10 MB answer limit, or it cannot be read as a mail. (A mail deleted before it could be fetched,
+404 or 410, is passed over with a warn line only: nothing is lost.) A skip raises the
+node's alarm naming the mail ("Skipped mail <id>: ...") until the next poll that works, with a warn line; the mail is
+not sent on `out`.
+
+A failed trigger stops polling until it is reset or deployed. Triggered by hand, a poll runs at once, also during an
+outage, and its caller gets the real error.
+
+Every node says in its description what goes to the error output. A Google error becomes the error record
+`Google error <code> <status>: <message>`. Throttling (429, 403 rateLimitExceeded, and 5xx on calls other than POST and
+PATCH) is tried again after 1, 2, 4 ... seconds, at most 30, and Retry-After is respected. A POST or PATCH that Google
+may have received is never sent again by itself: after a 5xx, a timeout or a lost connection its error ends with
+"it may or may not have been carried out". A call that could not connect says that nothing was sent.
+
+### Addresses and the sign-in token
+
+- **Values in addresses are encoded.** The nodes put ids and names (message, event, file, task list, spreadsheet ids, ranges) into an address as one encoded piece, so an id with `/`, `+` or `=` works. Google API Request's *Address* is a whole address rendered with `Path.renderUrl` (Modcron's path rules): `{{payload.id}}` is encoded too, a `{{path}}` in the host is refused, and a path taken from the message needs `{{{payload.path}}}` (inserted as it is). A field that is only a placeholder takes a whole address as it is (`{{payload.url}}`).
+- **The token only goes to googleapis.com.** Every signed call is checked first (`GoogleClient.checkAddress`): https, port 443, no user info, a host that is `googleapis.com` or under it, and no `.` or `..` path segment (also as `%2e`). Otherwise the message goes to the error output naming the address. Whole addresses are accepted on purpose in two places, both through that check: Google API Request's *Address*, and the address of a resumable upload session that Google gives to Google Drive. Paging uses `pageToken` only, never an address from an answer. A redirect is followed and signed only when it passes the same check.
+
+## Build
+
+Needs Java 26 or newer and Maven. **This repository cannot be built from outside yet:** it compiles against the Modcron Node API (`com.modcron:modcron-node-api`), and its tests run on the Modcron engine and test harness, none of which is public. For now, install the released plugin jar into a Modcron server (Plugins tab, "Install from GitHub", or copy it into `<dataDir>/plugins`). The Node API will be published as its own public repository.
+
+With those on a machine, `mvn package` builds `target/modcron-nodes-google-<version>.jar`. Its manifest carries the plugin descriptor (`Modcron-Plugin-Repository: modcron/modcron-nodes-google`). `release.sh` makes a GitHub release of it.
+
+## Not yet verified against the live Google APIs
+
+Nothing in this plugin has called the real Google yet: every test runs against `FakeGoogle` and `FakeGmail`, which answer the way the documentation says Google does. These are the first things to try when you sign in:
+
+- **The account check of the triggers** (Gmail `users/me/profile`, Calendar `calendars/primary?fields=id`, Drive `about?fields=user(permissionId)`, once per access token) follows the API documentation; it has not been seen with a real account, nor a switch of account on a service, nor which narrower scopes refuse which of these reads.
+- **The sign-in itself.** The service adds `access_type=offline&prompt=consent` to the authorisation address so Google returns a refresh token every time. Neither that nor the token refresh has been tried with Google; the server's OAuth flow has only been run against a fake provider. The 7-day limit for apps in *Testing* has not been seen either.
+- **Scopes.** The default set is broad (`gmail.modify`, `calendar`, `drive`, `spreadsheets`, `contacts`, `tasks`). Whether an unverified app in *Production* gets all of them for a single owner without more steps has not been tried.
+- **Gmail In** reads `history.list` from a saved `historyId`, and treats `404` as "Google no longer has that history" and starts again from the profile's current `historyId`. With a search, the history result is cross-checked against a search of up to 5,000 messages. Neither the 404 path nor history across several pages has been seen with real Gmail.
+- **Google Calendar In** uses sync tokens (`410` means start again). Google gives no sync token for a list bounded by `timeMin` or `updatedMin` and refuses them next to a token, so the token comes from a full list of the calendar (deleted events included), and "upcoming" (first run) and "changed since the last poll" (after a `410`) are decided by the plugin. In *before-start* mode it lists upcoming events with repeating events expanded. How Google pages a large calendar, and its time zones for whole-day events, have not been tried.
+- **Google Drive In** starts from `changes/startPageToken` and treats `400` and `404` on a saved page token as "start again". Shared drives (the `supportsAllDrives` parameters) have not been tried.
+- **Drive upload.** Files over 5 MB use a resumable upload, sent in **one** `PUT` to the session address Google returns (not in pieces, and with no resume after a failure). How Google handles big files that way has not been tried. Exports of Google documents follow the export formats in the documentation, which were not checked.
+- **Sheets** writes with `valueInputOption` and appends with `insertDataOption=INSERT_ROWS`. With *Input* `user-entered` (the default) text that starts with `=`, `+`, `-` or `@` and is not a number gets a leading `'`, which Sheets takes as "text" and does not show, so a value from a message never becomes a formula (`IMPORTXML` and the like could fetch or send data when the sheet is opened); `user-entered-formulas` lets formulas through, `raw` stores everything as given. That the apostrophe is hidden and the cell stays text has not been checked against the live API. *Match columns by header* reads the header row before it appends. Sheet names with spaces or quotes in A1 notation have not been tried.
+- **Contacts** (People API) uses `people:searchContacts` with a `readMask`. Google says a search needs a warm-up request first, and the node does not send one, so the first search after a while may come back empty.
+- **Throttling** waits for `Retry-After`, or backs off 1, 2, 4 … seconds (at most 30). Google's real per-user and per-project quotas were not tried.
+
+## Register your own OAuth client (once per owner)
+
+Modcron ships no Google client id: you register your own in Google Cloud.
+
+1. In the [Google Cloud console](https://console.cloud.google.com/) create a project and enable the APIs you will use (Gmail API, Google Calendar API, Google Drive API, Google Sheets API, People API, Tasks API).
+2. Open *APIs & Services > OAuth consent screen*, choose *External*, fill in the app name and your address, add your own Google account as a *test user*.
+3. Open *Credentials > Create credentials > OAuth client ID*, type *Web application*, and add the redirect address that the service form shows as an authorised redirect URI.
+4. Copy the client id and the client secret into a new service of type `google-account` in Modcron, then press Sign in.
+
+   **A server without an https address** (for example `http://192.168.1.20:8080` on a LAN): Google accepts a plain `http` redirect URI only for `localhost`, and no bare IP addresses. On the service's form choose *Use a different redirect URL…* and enter one Google accepts, such as `http://localhost/modcron/callback` or an `https` address on a domain you control, and add exactly that as the authorised redirect URI in step 3. It need not reach the server. Deploy, press Sign in, allow the access; the browser then lands on that address (usually a page that does not load). Copy the whole address from the address bar into *Paste the address your browser ended up at* and press Finish, within 15 minutes. Do not use someone else's site: the address carries the one-off code.
+5. Google shows *"Google hasn't verified this app"*: that is your own app, so choose *Advanced > Go to (app name)*, and allow the access. While the app is in *Testing*, Google ends the sign-in after 7 days; set the publishing status to *In production* (it stays unverified, with a warning screen, for a single owner) to stop that.
+
+The default scopes cover the nodes in this plugin and can be edited on the service.
+
+## First flow: new mail to the Debug node
+
+1. Register your OAuth client as above and keep the client id and secret at hand.
+2. In Modcron, add a **service** of type `google-account` (to the server, or to the namespace of the flow). Paste the client id and the client secret, leave the default scopes, save, and press *Sign in*. Allow the access on the Google screens (including the "unverified app" one). The service now shows as signed in.
+3. In a flow, drag in a **Gmail In** node. Choose the service, leave Label on `INBOX`, and keep *First run* on `from-now` (use `existing` to emit the mail that is already there). The poll interval is 60 seconds; lower it to as little as 5.
+4. Drag in a **Debug** node and wire the output of Gmail In to it. Deploy.
+5. Send yourself a mail. Within one interval a message appears in Debug: the payload holds `subject`, `from`, `text`, `html`, `attachments` and the rest.
+6. To answer it, add a **Gmail** node after Gmail In: operation `reply`, Message id `{{payload.id}}`, Body `Thanks, got it.` Wire its error output to a Debug node to see Google's `code`, `status` and `message` if a call fails.
+
+## Licence
+
+Apache License 2.0, see [LICENSE](LICENSE) and [NOTICE](NOTICE). Copyright 2026 Luumo Factory Limited.
