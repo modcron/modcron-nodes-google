@@ -28,6 +28,7 @@ import tools.jackson.databind.node.ObjectNode;
 
 @NodeType(
     id = "gmail-in",
+    takesOutsideInput = true,
     name = "Gmail In",
     category = "google",
     icon = "mail-opened",
