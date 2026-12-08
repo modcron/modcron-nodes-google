@@ -237,7 +237,7 @@ public class Sheets implements ProcessNode<Sheets.Config> {
     try {
       v = in.valueAt(path);
     } catch (IllegalArgumentException e) {
-      throw new NodeError("Bad rows path: " + e.getMessage(), e);
+      throw new NodeError("Bad rows path: " + Why.of(e), e);
     }
     if (v == null || v.isNull()) {
       throw new NodeError("There are no rows at " + path);

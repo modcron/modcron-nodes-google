@@ -399,7 +399,7 @@ public class GmailIn extends PollingTrigger<GmailIn.Config> implements TriggerNo
         throw e;
       }
       skipped(
-          host, "Skipped mail " + id + ": " + why + " (" + e.getMessage() + "). It is not sent.");
+          host, "Skipped mail " + id + ": " + why + " (" + Why.of(e) + "). It is not sent.");
       return;
     }
     if (Boolean.TRUE.equals(host.config().downloadAttachments())) {

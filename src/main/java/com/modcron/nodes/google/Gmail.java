@@ -406,7 +406,7 @@ public class Gmail implements ProcessNode<Gmail.Config> {
         }
         var o = leftOut.addObject();
         o.put("name", name);
-        o.put("reason", why + " (" + e.getMessage() + ")");
+        o.put("reason", why + " (" + Why.of(e) + ")");
         continue;
       }
       out = out.withAttachment(uniqueName(out, name), a.path("mimeType").asString(""), data);

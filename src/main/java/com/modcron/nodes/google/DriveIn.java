@@ -191,7 +191,7 @@ public class DriveIn extends PollingTrigger<DriveIn.Config> implements TriggerNo
           host.log()
               .warn(
                   "Drive no longer accepts the page token ("
-                      + e.getMessage()
+                      + Why.of(e)
                       + "): starting from now");
           ObjectNode n = save(ctx, startToken(g, scope), scope);
           n.put("fresh", true);

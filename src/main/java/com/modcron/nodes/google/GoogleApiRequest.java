@@ -191,7 +191,7 @@ public class GoogleApiRequest implements ProcessNode<GoogleApiRequest.Config> {
       try {
         checkUrl(c.url());
       } catch (NodeError e) {
-        p.add(Problem.error("url", e.getMessage()));
+        p.add(Problem.error("url", Why.of(e)));
       }
     } else {
       Path.checkUrlTemplate(c.url()).forEach(t -> p.add(Problem.error("url", t)));
@@ -221,7 +221,7 @@ public class GoogleApiRequest implements ProcessNode<GoogleApiRequest.Config> {
     try {
       url = Path.renderUrl(c.url() == null ? "" : c.url(), in).strip();
     } catch (IllegalArgumentException e) {
-      throw new NodeError("Bad address: " + e.getMessage(), e);
+      throw new NodeError("Bad address: " + Why.of(e), e);
     }
     if (url.isEmpty()) {
       throw new NodeError("There is no Address");
@@ -340,7 +340,7 @@ public class GoogleApiRequest implements ProcessNode<GoogleApiRequest.Config> {
       try {
         v = in.valueAt(c.bodyPath().strip());
       } catch (IllegalArgumentException e) {
-        throw new NodeError("Bad body path: " + e.getMessage(), e);
+        throw new NodeError("Bad body path: " + Why.of(e), e);
       }
       if (v == null) {
         throw new NodeError("There is no value at " + c.bodyPath());

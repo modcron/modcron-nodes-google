@@ -36,7 +36,7 @@ final class Support {
     try {
       return Path.render(template, in).strip();
     } catch (IllegalArgumentException e) {
-      throw new NodeError("Bad path in '" + template + "': " + e.getMessage(), e);
+      throw new NodeError("Bad path in '" + template + "': " + Why.of(e), e);
     }
   }
 
@@ -48,7 +48,7 @@ final class Support {
     try {
       return Path.render(template, in);
     } catch (IllegalArgumentException e) {
-      throw new NodeError("Bad path in '" + template + "': " + e.getMessage(), e);
+      throw new NodeError("Bad path in '" + template + "': " + Why.of(e), e);
     }
   }
 
@@ -77,7 +77,7 @@ final class Support {
     try {
       return Path.parse(p).write(in, value);
     } catch (IllegalArgumentException e) {
-      throw new NodeError("Cannot write the result to '" + p + "': " + e.getMessage(), e);
+      throw new NodeError("Cannot write the result to '" + p + "': " + Why.of(e), e);
     }
   }
 

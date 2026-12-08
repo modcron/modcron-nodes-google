@@ -249,11 +249,11 @@ public final class GoogleClient {
         return new Raw(r.statusCode(), r.headers().map(), body);
       }
     } catch (java.net.http.HttpConnectTimeoutException | java.net.ConnectException e) {
-      throw new NodeError(NOT_CONNECTED + " (nothing was sent): " + e.getMessage(), e);
+      throw new NodeError(NOT_CONNECTED + " (nothing was sent): " + Why.of(e), e);
     } catch (java.net.http.HttpTimeoutException e) {
       throw new NodeError(TOO_SLOW + timeout.toSeconds() + " s" + maybe, e);
     } catch (IOException e) {
-      throw new NodeError(CALL_FAILED + maybe + ": " + e.getMessage(), e);
+      throw new NodeError(CALL_FAILED + maybe + ": " + Why.of(e), e);
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
       throw new NodeError("The call was interrupted", e);
@@ -372,7 +372,7 @@ public final class GoogleClient {
               + (u.getRawQuery() == null ? "" : "?" + u.getRawQuery());
       return URI.create(rewritten);
     } catch (IllegalArgumentException e) {
-      throw new NodeError("Invalid address " + req.url() + ": " + e.getMessage(), e);
+      throw new NodeError("Invalid address " + req.url() + ": " + Why.of(e), e);
     }
   }
 

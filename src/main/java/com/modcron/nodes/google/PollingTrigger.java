@@ -335,7 +335,7 @@ abstract class PollingTrigger<C extends Record> implements TriggerNode<C>, Trigg
     } catch (NodeError e) {
       throw e;
     } catch (Exception e) {
-      throw new NodeError(e.getMessage(), e);
+      throw new NodeError(Why.of(e), e);
     }
     if (id != null && id.isBlank()) {
       id = null;
@@ -394,7 +394,7 @@ abstract class PollingTrigger<C extends Record> implements TriggerNode<C>, Trigg
         // Not written now: the poll goes on, and the next one writes it (the place is not
         // dropped for a missing account).
         host.log()
-            .debug("The account of the saved place could not be saved yet: " + e.getMessage());
+            .debug("The account of the saved place could not be saved yet: " + Why.of(e));
       }
       return;
     }
@@ -444,7 +444,7 @@ abstract class PollingTrigger<C extends Record> implements TriggerNode<C>, Trigg
         at[0] = place(host);
         poll(host);
       } catch (AccountChangedInRound e) {
-        host.log().debug(e.getMessage() + "; polling again as the new account");
+        host.log().debug(Why.of(e) + "; polling again as the new account");
         beginRound(host);
         at[0] = place(host);
         poll(host);
@@ -549,7 +549,7 @@ abstract class PollingTrigger<C extends Record> implements TriggerNode<C>, Trigg
     return "Context is full: the trigger's place could not be saved; it stays where it was, and"
         + " the next poll tries again (items already sent are not sent again while the node"
         + " runs). Free room in the context or raise modcron.context.memory. "
-        + e.getMessage();
+        + Why.of(e);
   }
 
   /** Google answered: an outage, if there was one, is over. */
@@ -627,12 +627,12 @@ abstract class PollingTrigger<C extends Record> implements TriggerNode<C>, Trigg
     String alarm =
         forbidden
             ? "Google refused access ("
-                + e.getMessage()
+                + Why.of(e)
                 + "): the service '"
                 + service
                 + "' may need signing in again, or the signed-in account has no rights to this"
                 + " mailbox, calendar or folder"
-            : "The service '" + service + "' may need signing in again: " + e.getMessage();
+            : "The service '" + service + "' may need signing in again: " + Why.of(e);
     host.alarm(alarm);
     notBefore = null;
     if (signInTries < GIVE_UP_AFTER) {
@@ -646,7 +646,7 @@ abstract class PollingTrigger<C extends Record> implements TriggerNode<C>, Trigg
             : "The service '"
                 + service
                 + "' needs signing in again: "
-                + e.getMessage()
+                + Why.of(e)
                 + ". Polling has stopped; sign in, then reset or deploy the node.";
     host.log().error(text, e);
     stop(host);
@@ -663,7 +663,7 @@ abstract class PollingTrigger<C extends Record> implements TriggerNode<C>, Trigg
               + " has not reached Google since "
               + HOUR_MINUTE.format(began)
               + " ("
-              + e.getMessage()
+              + Why.of(e)
               + "); still retrying";
       outageStarted(host, outageText, e);
     } else {
@@ -679,7 +679,7 @@ abstract class PollingTrigger<C extends Record> implements TriggerNode<C>, Trigg
                 + ", next in about "
                 + Math.max(wait.toSeconds(), every.toSeconds())
                 + " s): "
-                + e.getMessage());
+                + Why.of(e));
     waitAfter(began, wait, every);
   }
 
@@ -698,7 +698,7 @@ abstract class PollingTrigger<C extends Record> implements TriggerNode<C>, Trigg
                 + " in a row, "
                 + sameInARow
                 + " with this error): "
-                + e.getMessage());
+                + Why.of(e));
     if (sameInARow >= GIVE_UP_AFTER) {
       stop(host);
       host.fail(
@@ -708,7 +708,7 @@ abstract class PollingTrigger<C extends Record> implements TriggerNode<C>, Trigg
                   + " times in a row at "
                   + at
                   + " with the same error: "
-                  + e.getMessage()
+                  + Why.of(e)
                   + ". Polling has stopped; reset or deploy the node to start it again.",
               e));
       return;
@@ -813,10 +813,10 @@ abstract class PollingTrigger<C extends Record> implements TriggerNode<C>, Trigg
       }
       throw new NodeError(text, e);
     } catch (Exception e) {
-      host.log().warn("Polling Google failed (triggered by hand): " + e.getMessage());
+      host.log().warn("Polling Google failed (triggered by hand): " + Why.of(e));
       throw e instanceof NodeError n
           ? n
-          : new NodeError("Polling Google failed: " + e.getMessage(), e);
+          : new NodeError("Polling Google failed: " + Why.of(e), e);
     } finally {
       pollLock.unlock();
     }
