@@ -124,7 +124,6 @@
               <Modcron-Plugin-Id>${project.artifactId}</Modcron-Plugin-Id>
               <Modcron-Plugin-Name>${project.name}</Modcron-Plugin-Name>
               <Modcron-Plugin-Version>${project.version}</Modcron-Plugin-Version>
-              <Modcron-Node-API-Version>${modcron.node-api.version}</Modcron-Node-API-Version>
               <Modcron-Plugin-Repository>modcron/modcron-nodes-google</Modcron-Plugin-Repository>
             </manifestEntries>
           </archive>
