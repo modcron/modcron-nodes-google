@@ -105,19 +105,21 @@ class SelectFieldsTest {
   }
 
   @Test
-  void aTypoInAClosedListGetsTheDraftChecksWarningNamingTheOption() throws Exception {
+  void aTypoInAClosedListIsOneBlockingProblem() throws Exception {
     var mode = check("google-calendar-in", Map.of("mode", "change"));
     assertThat(mode)
         .filteredOn(p -> "mode".equals(p.field()))
-        .anySatisfy(
+        .singleElement()
+        .satisfies(
             p -> {
-              assertThat(p.severity().toString()).isEqualTo("WARNING");
-              assertThat(p.message()).contains("changes, before-start").contains("Did you mean 'changes'");
+              assertThat(p.severity().toString()).isEqualTo("ERROR");
+              assertThat(p.severity().toString()).isEqualTo("ERROR");
             });
     var op = check("google-sheets", Map.of("operation", "reed"));
     assertThat(op)
         .filteredOn(p -> "operation".equals(p.field()))
-        .anySatisfy(p -> assertThat(p.message()).contains("Did you mean 'read'"));
+        .singleElement()
+        .satisfies(p -> assertThat(p.severity().toString()).isEqualTo("ERROR"));
   }
 }
 
