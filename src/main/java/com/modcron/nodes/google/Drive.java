@@ -216,11 +216,14 @@ public class Drive implements ProcessNode<Drive.Config> {
           String shareWith,
       @Field(
               label = "Role",
-              kind = FieldKind.SELECT,
+              kind = FieldKind.TEXT,
               options = {"reader", "commenter", "writer"},
               defaultValue = "\"reader\"",
               showWhen = "operation=share",
-              help = "What they may do.")
+              help =
+                  "What they may do. The names offered are the usual ones; any other role Google"
+                      + " accepts (such as organizer or fileOrganizer on a shared drive) is sent as"
+                      + " typed.")
           String role,
       @Field(
               label = "Tell them by e-mail",
