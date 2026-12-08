@@ -81,10 +81,11 @@ manifest() {
 ID="$(manifest Modcron-Plugin-Id)"
 NAME="$(manifest Modcron-Plugin-Name)"
 VERSION="$(manifest Modcron-Plugin-Version)"
-NODE_API="$(manifest Modcron-Node-API-Version)"
+NODE_API="$(unzip -p "$JAR" META-INF/modcron/node-api-version 2>/dev/null | tr -d '\r\n ' || true)"
+[ -n "$NODE_API" ] || NODE_API="$(manifest Modcron-Node-API-Version)"   # old jars only
 REPOSITORY="$(manifest Modcron-Plugin-Repository)"
 [ -n "$ID" ] && [ -n "$VERSION" ] && [ -n "$NODE_API" ] \
-  || fail "$JAR has no complete plugin descriptor (Modcron-Plugin-Id, -Version, Modcron-Node-API-Version in its manifest)."
+  || fail "$JAR has no complete plugin descriptor (Modcron-Plugin-Id and -Version in its manifest, and META-INF/modcron/node-api-version)."
 [ -n "$REPOSITORY" ] || fail "$JAR names no Modcron-Plugin-Repository; servers refuse a release without it."
 case "$VERSION" in *SNAPSHOT*) fail "Version $VERSION is a snapshot; set a release version in pom.xml." ;; esac
 [[ "$VERSION" =~ ^[0-9]+(\.[0-9]+){0,3}(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$ ]] \
