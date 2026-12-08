@@ -20,7 +20,10 @@
   <properties>
     <maven.compiler.release>26</maven.compiler.release>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    <!-- The Modcron build whose engine and test harness the tests run on. -->
     <modcron.version>0.3.0-SNAPSHOT</modcron.version>
+    <!-- The Node API this plugin compiles against: its own version, set in its own repository. -->
+    <modcron.node-api.version>0.6.0</modcron.node-api.version>
     <jackson.version>3.3.0</jackson.version>
   </properties>
 
@@ -29,7 +32,7 @@
     <dependency>
       <groupId>com.modcron</groupId>
       <artifactId>modcron-node-api</artifactId>
-      <version>${modcron.version}</version>
+      <version>${modcron.node-api.version}</version>
       <scope>provided</scope>
     </dependency>
     <dependency>
@@ -121,7 +124,7 @@
               <Modcron-Plugin-Id>${project.artifactId}</Modcron-Plugin-Id>
               <Modcron-Plugin-Name>${project.name}</Modcron-Plugin-Name>
               <Modcron-Plugin-Version>${project.version}</Modcron-Plugin-Version>
-              <Modcron-Node-API-Version>${modcron.version}</Modcron-Node-API-Version>
+              <Modcron-Node-API-Version>${modcron.node-api.version}</Modcron-Node-API-Version>
               <Modcron-Plugin-Repository>modcron/modcron-nodes-google</Modcron-Plugin-Repository>
             </manifestEntries>
           </archive>
