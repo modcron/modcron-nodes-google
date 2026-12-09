@@ -44,6 +44,9 @@ BRANCH="$(git rev-parse --abbrev-ref HEAD)"
 git fetch -q origin main
 [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] \
   || fail "main is not the same as origin/main; pull or push first."
+git fetch -q origin next
+git merge-base --is-ancestor origin/main origin/next \
+  || fail "next does not contain everything that is on main. Bring main's commits into next first (a merge of main into next, read by someone else), then release."
 COMMIT="$(git rev-parse HEAD)"
 
 # ---- the Node API this plugin compiles against must be fetchable: today only a machine that has
@@ -135,3 +138,4 @@ gh release create "$TAG" "$JAR" \
 
 echo
 echo "Released $TAG. Servers that have $ID from $REPOSITORY see the update at their next check."
+echo "Now put the commit that sets the next SNAPSHOT version on next (not on main): next must always contain what main has."
