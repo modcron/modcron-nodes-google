@@ -58,11 +58,17 @@ public final class GoogleClient {
    *     base, for example {@code http://127.0.0.1:5000}; the path is kept
    */
   public GoogleClient(TokenSource tokens, String testBase, int retries, Sleeper sleeper) {
+    this(tokens, testBase, retries, sleeper, Duration.ofSeconds(60));
+  }
+
+  /** As above, with the call's time limit (tests use a short one). */
+  GoogleClient(
+      TokenSource tokens, String testBase, int retries, Sleeper sleeper, Duration timeout) {
     this.tokens = tokens;
     this.testBase = testBase;
     this.retries = Math.max(0, retries);
     this.sleeper = sleeper;
-    this.timeout = Duration.ofSeconds(60);
+    this.timeout = timeout;
   }
 
   /** Sends the call and returns the answer, or throws {@link GoogleException} or NodeError. */
@@ -195,7 +201,7 @@ public final class GoogleClient {
     for (int hop = 0; ; hop++) {
       boolean signed = trusted(uri);
       HttpRequest.Builder b =
-          HttpRequest.newBuilder(uri).timeout(timeout).header("Accept", "application/json");
+          HttpRequest.newBuilder(uri).header("Accept", "application/json");
       if (signed) {
         b.header("Authorization", "Bearer " + token);
       }
@@ -239,9 +245,9 @@ public final class GoogleClient {
     // No call is repeated after a timeout or a lost connection; for a POST or PATCH say so.
     String maybe = repeatable ? "" : MAYBE;
     try {
-      HttpResponse<java.io.InputStream> r =
-          HTTP.send(request, HttpResponse.BodyHandlers.ofInputStream());
-      try (java.io.InputStream in = r.body()) {
+      // the time limit bounds the answer's start; the body only has an idle limit
+      HttpResponse<java.io.InputStream> r = BodyTime.send(HTTP, request, timeout);
+      try (java.io.InputStream in = BodyTime.idle(r.body(), timeout)) {
         byte[] body = in.readNBytes((int) Math.min(Integer.MAX_VALUE - 8, max + 1));
         if (body.length > max) {
           throw new NodeError("The answer is larger than " + (max / (1024 * 1024)) + " MB");
@@ -250,6 +256,9 @@ public final class GoogleClient {
       }
     } catch (java.net.http.HttpConnectTimeoutException | java.net.ConnectException e) {
       throw new NodeError(NOT_CONNECTED + " (nothing was sent): " + Why.of(e), e);
+    } catch (BodyTime.Stalled e) {
+      throw new NodeError(
+          "Google stopped sending the answer: " + e.getMessage() + maybe, e);
     } catch (java.net.http.HttpTimeoutException e) {
       throw new NodeError(TOO_SLOW + timeout.toSeconds() + " s" + maybe, e);
     } catch (IOException e) {
