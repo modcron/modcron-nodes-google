@@ -308,6 +308,11 @@ abstract class PollingTrigger<C extends Record> implements TriggerNode<C>, Trigg
       renew = true;
       server.invalidate();
     }
+
+    @Override
+    public boolean mayRenewForAccessDenied() {
+      return true;
+    }
   }
 
   /**

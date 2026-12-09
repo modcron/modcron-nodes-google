@@ -229,6 +229,83 @@ class GoogleClientTest {
     assertThat(fake.seen).hasSize(2);
   }
 
+  /** Tokens t1, t2, ...; counts invalidate; may say a 403 is worth a current token. */
+  static final class CountingTokens implements TokenSource {
+    final AtomicInteger asked = new AtomicInteger();
+    final AtomicInteger invalidated = new AtomicInteger();
+    final boolean renewsForAccessDenied;
+
+    CountingTokens(boolean renewsForAccessDenied) {
+      this.renewsForAccessDenied = renewsForAccessDenied;
+    }
+
+    @Override
+    public String accessToken() {
+      return "t" + asked.incrementAndGet();
+    }
+
+    @Override
+    public void invalidate() {
+      invalidated.incrementAndGet();
+    }
+
+    @Override
+    public boolean mayRenewForAccessDenied() {
+      return renewsForAccessDenied;
+    }
+  }
+
+  @Test
+  void a403IsNotSentAgainForANode() {
+    for (String method : List.of("POST", "GET", "PATCH", "DELETE")) {
+      fake.on(
+          method,
+          "/f" + method,
+          s -> FakeGoogle.Answer.error(403, "PERMISSION_DENIED", "Insufficient Permission"));
+      CountingTokens t = new CountingTokens(false);
+      assertThatThrownBy(() ->
+              new GoogleClient(t, fake.base(), 3, ms -> {})
+                  .send(Req.of(method, "https://gmail.googleapis.com/f" + method)))
+          .as(method)
+          .isInstanceOfSatisfying(GoogleException.class, e -> assertThat(e.code()).isEqualTo(403));
+      assertThat(fake.seen.stream().filter(s -> s.path().equals("/f" + method)))
+          .as(method)
+          .hasSize(1);
+      assertThat(t.asked.get()).as(method).isEqualTo(1);
+    }
+  }
+
+  @Test
+  void aTokenSourceThatMayRenewForA403GetsOneMoreTry() throws Exception {
+    // A trigger's round token: after a 403 the server's current token may be another account's.
+    fake.on(
+        "GET",
+        "/r",
+        s ->
+            s.headers().get("authorization").equals("Bearer t2")
+                ? FakeGoogle.Answer.ok("{}")
+                : FakeGoogle.Answer.error(403, "PERMISSION_DENIED", "no"));
+    CountingTokens t = new CountingTokens(true);
+    new GoogleClient(t, fake.base(), 3, ms -> {}).json(Req.get("https://x.googleapis.com/r"));
+    assertThat(t.invalidated.get()).isEqualTo(1);
+    assertThat(fake.seen).hasSize(2);
+  }
+
+  @Test
+  void a403ForARateLimitIsStillWaitedForAndSentAgain() throws Exception {
+    AtomicInteger n = new AtomicInteger();
+    fake.on(
+        "POST",
+        "/rl",
+        s ->
+            n.incrementAndGet() == 1
+                ? FakeGoogle.Answer.rate(403, "userRateLimitExceeded")
+                : FakeGoogle.Answer.ok("{}"));
+    new GoogleClient(new CountingTokens(false), fake.base(), 3, ms -> {})
+        .send(Req.of("POST", "https://gmail.googleapis.com/rl"));
+    assertThat(n.get()).isEqualTo(2);
+  }
+
   @Test
   void anErrorThatIsNotJsonStillGivesTheStatus() {
     fake.on("GET", "/h", s -> FakeGoogle.Answer.status(502, "<html>bad gateway</html>"));

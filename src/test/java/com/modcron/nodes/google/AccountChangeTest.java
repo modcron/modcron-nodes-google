@@ -337,11 +337,10 @@ class AccountChangeTest {
     assertThat(fake.seen("GET", "/drive/v3/changes"))
         .extracting(s -> s.q("pageToken"))
         .containsExactly("account-a-1", "account-a-1"); // the place is used
-    // Read once per token (each read is one call and the client's one repeat after a 403).
+    // Read once per token, one call each: a 403 is not sent again with the same token.
     assertThat(fake.seen("GET", "/drive/v3/about"))
         .extracting(AccountChangeTest::bearer)
-        .containsExactly(
-            "Bearer test-token", "Bearer test-token", "Bearer test-token-2", "Bearer test-token-2");
+        .containsExactly("Bearer test-token", "Bearer test-token-2");
     assertThat(h.logLines.stream().filter(l -> l.contains("Cannot read which account")))
         .hasSize(1)
         .allMatch(l -> l.startsWith("info: "));

@@ -268,6 +268,17 @@ class GmailTest {
   }
 
   @Test
+  void aSendRefusedWith403IsSentOnce() {
+    fake.on(
+        "POST",
+        FakeGmail.P + "/messages/send",
+        s -> FakeGoogle.Answer.error(403, "PERMISSION_DENIED", "Insufficient Permission"));
+    assertThatThrownBy(() -> run(with("send", null, null, null, "b@y.com", "s", "b", null), "{}"))
+        .hasMessageContaining("403");
+    assertThat(fake.seen("POST", FakeGmail.P + "/messages/send")).hasSize(1);
+  }
+
+  @Test
   void sendNeedsARecipientAndKnownAttachments() {
     assertThatThrownBy(() -> run(with("send", null, null, null, "", "s", "b", null), "{}"))
         .isInstanceOf(NodeError.class)

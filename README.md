@@ -98,7 +98,11 @@ Every node says in its description what goes to the error output. A Google error
 `Google error <code> <status>: <message>`. Throttling (429, 403 rateLimitExceeded, and 5xx on calls other than POST and
 PATCH) is tried again after 1, 2, 4 ... seconds, at most 30, and Retry-After is respected. A POST or PATCH that Google
 may have received is never sent again by itself: after a 5xx, a timeout or a lost connection its error ends with
-"it may or may not have been carried out". A call that could not connect says that nothing was sent.
+"it may or may not have been carried out". A call that could not connect says that nothing was sent. A 401 (Google
+refused the token, so nothing was done) is tried once more, signed with the server's current token. A 403 that is not
+a rate limit is not repeated by a node (a token does not give the account a right or scope it lacks; a mail is not sent
+twice): it goes to the error output at once. Triggers keep one more try after such a 403, as described above, because
+for them it may mean the service is now signed in as another account.
 
 ### Addresses and the sign-in token
 

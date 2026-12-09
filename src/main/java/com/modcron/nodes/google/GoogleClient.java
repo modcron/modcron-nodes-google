@@ -21,6 +21,12 @@ import tools.jackson.databind.node.ArrayNode;
  * Calls Google's REST APIs with the JDK HTTP client. It signs each call with the service's token,
  * repeats a throttled call after a growing wait, and turns an error answer into a {@link
  * GoogleException}. No Google SDK is used.
+ *
+ * <p>A 401 (Google refused the token, so nothing was done) is tried once more with the token asked
+ * for again ({@link TokenSource#invalidate}). A 403 that is not a rate limit is not repeated: a
+ * token does not give the account a right or scope it lacks, and a send must not go out twice. The
+ * one exception is a trigger's poll token, for which a 403 may mean the service is now signed in as
+ * another account ({@link TokenSource#mayRenewForAccessDenied}); it gets the same one more try.
  */
 public final class GoogleClient {
   static final JsonMapper JSON = Json.MAPPER;
@@ -88,8 +94,13 @@ public final class GoogleClient {
         return new Reply(204, response.headers(), new byte[0]);
       }
       GoogleException error = parseError(status, response.body());
-      // A 401, or a 403 that is not throttling, may be an old token: ask for a fresh one, once.
-      if ((status == 401 || (status == 403 && !throttled(error))) && !refreshed) {
+      // A 401 (Google refused the token; nothing was done): ask for a current one and try once
+      // more. A 403 that is not throttling only for a trigger's poll token, whose current token
+      // may be another account's; never for a node, as a send must not go out twice and no token
+      // gives the account a right or scope it lacks.
+      if (!refreshed
+          && (status == 401
+              || (status == 403 && !throttled(error) && tokens.mayRenewForAccessDenied()))) {
         refreshed = true;
         tokens.invalidate();
         continue;
