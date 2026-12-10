@@ -40,6 +40,19 @@ class TestHost<C extends Record> implements TriggerHost<C> {
       new java.util.EnumMap<>(Context.Level.class);
   boolean disabled;
 
+  /** What the server's outbound proxy and trusted certificates would be, as the engine sets them. */
+  java.net.ProxySelector proxy;
+
+  javax.net.ssl.SSLContext trusted;
+
+  @Override
+  public java.net.http.HttpClient.Builder httpClient() {
+    var b = java.net.http.HttpClient.newBuilder();
+    if (proxy != null) b.proxy(proxy);
+    if (trusted != null) b.sslContext(trusted);
+    return b;
+  }
+
   /**
    * What {@code now()} reads, as the engine's clock would: real time unless a test sets it (for
    * example {@code Clock.fixed}) or moves it with {@link #advance}.

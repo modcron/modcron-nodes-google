@@ -36,14 +36,7 @@ public final class GoogleClient {
     void sleep(long millis) throws InterruptedException;
   }
 
-  private static final HttpClient HTTP =
-      HttpClient.newBuilder()
-          .connectTimeout(Duration.ofSeconds(20))
-          .followRedirects(HttpClient.Redirect.NEVER)
-          // Virtual threads: the default is a cached pool of platform threads, which a burst of
-          // calls grows to hundreds.
-          .executor(java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor())
-          .build();
+  private final HttpClient http;
 
   private static final Set<String> RATE_REASONS =
       Set.of(
@@ -70,6 +63,18 @@ public final class GoogleClient {
   /** As above, with the call's time limit (tests use a short one). */
   GoogleClient(
       TokenSource tokens, String testBase, int retries, Sleeper sleeper, Duration timeout) {
+    this(Http.plain(), tokens, testBase, retries, sleeper, timeout);
+  }
+
+  /** As above, over {@code http} (see {@link Http}: the server's outbound path). */
+  GoogleClient(
+      HttpClient http,
+      TokenSource tokens,
+      String testBase,
+      int retries,
+      Sleeper sleeper,
+      Duration timeout) {
+    this.http = http;
     this.tokens = tokens;
     this.testBase = testBase;
     this.retries = Math.max(0, retries);
@@ -257,7 +262,7 @@ public final class GoogleClient {
     String maybe = repeatable ? "" : MAYBE;
     try {
       // the time limit bounds the answer's start; the body only has an idle limit
-      HttpResponse<java.io.InputStream> r = BodyTime.send(HTTP, request, timeout);
+      HttpResponse<java.io.InputStream> r = BodyTime.send(http, request, timeout);
       try (java.io.InputStream in = BodyTime.idle(r.body(), timeout)) {
         byte[] body = in.readNBytes((int) Math.min(Integer.MAX_VALUE - 8, max + 1));
         if (body.length > max) {

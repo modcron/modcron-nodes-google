@@ -34,7 +34,8 @@ final class Accounts {
           if (service == null || service.isBlank()) {
             throw new NodeError("No service is chosen: pick a Google account service");
           }
-          return new GoogleClient(tokens, null, 5, wait);
+          return new GoogleClient(
+              Http.of(host.httpClient()), tokens, null, 5, wait, java.time.Duration.ofSeconds(60));
         }
       };
 
@@ -46,7 +47,13 @@ final class Accounts {
       throw new NodeError("No service is chosen: pick a Google account service");
     }
     // The server refreshes the token; the node never sees the refresh token.
-    return new GoogleClient(tokens(host, service), testBase, 5, wait);
+    return new GoogleClient(
+        Http.of(host.httpClient()),
+        tokens(host, service),
+        testBase,
+        5,
+        wait,
+        java.time.Duration.ofSeconds(60));
   }
 
   /**
