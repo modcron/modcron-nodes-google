@@ -58,7 +58,7 @@ public record GoogleAccount(
             label = "Client secret",
             kind = FieldKind.SECRET,
             required = true,
-            help = "The client secret of the same OAuth client. Kept in the secrets store.")
+            help = "The client secret of the same OAuth client. Kept in the server's encrypted secrets file.")
         String clientSecret,
     @Field(
             label = "Scopes",
