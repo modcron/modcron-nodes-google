@@ -4,7 +4,7 @@
   <modelVersion>4.0.0</modelVersion>
   <groupId>com.modcron</groupId>
   <artifactId>modcron-nodes-google</artifactId>
-  <version>0.5.2</version>
+  <version>0.5.3-SNAPSHOT</version>
   <name>Modcron Google nodes</name>
   <description>Modcron plugin: Gmail, Google Calendar, Drive, Sheets, Contacts and Tasks, over Google's REST APIs.</description>
 
