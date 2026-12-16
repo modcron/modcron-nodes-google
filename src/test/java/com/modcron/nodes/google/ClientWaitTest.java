@@ -80,7 +80,7 @@ class ClientWaitTest {
             @Override
             public GoogleClient client(
                 NodeHost<?> host, String service, GoogleClient.Sleeper wait, TokenSource tokens) {
-              return new GoogleClient(tokens, fake.base(), 3, wait);
+              return TestHttp.google(tokens, fake.base(), 3, wait);
             }
           };
       var node = new GmailIn(source);

@@ -547,7 +547,7 @@ class GmailInTest {
               String service,
               GoogleClient.Sleeper wait,
               TokenSource tokens) {
-            return new GoogleClient(
+            return TestHttp.google(
                 tokens,
                 down.get() ? "http://127.0.0.1:" + closed : fake.base(),
                 3,

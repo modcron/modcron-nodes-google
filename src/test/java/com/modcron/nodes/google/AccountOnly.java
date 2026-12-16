@@ -12,7 +12,7 @@ final class AccountOnly {
     return new ClientSource() {
       @Override
       public GoogleClient client(com.modcron.node.NodeHost<?> host, String service) {
-        return new GoogleClient(() -> "t", "http://127.0.0.1:9", 0, ms -> {});
+        return TestHttp.google(() -> "t", "http://127.0.0.1:9", 0, ms -> {});
       }
 
       @Override
@@ -21,7 +21,7 @@ final class AccountOnly {
           String service,
           GoogleClient.Sleeper wait,
           TokenSource tokens) {
-        return new GoogleClient(tokens, "http://127.0.0.1:9", 0, ms -> {});
+        return TestHttp.google(tokens, "http://127.0.0.1:9", 0, ms -> {});
       }
 
       @Override

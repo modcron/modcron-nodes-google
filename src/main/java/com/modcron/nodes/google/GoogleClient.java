@@ -53,20 +53,11 @@ public final class GoogleClient {
   private final Duration timeout;
 
   /**
+   * Over {@code http} (see {@link Http}: the server's outbound path).
+   *
    * @param testBase if set (tests only), the scheme and host of every call are replaced by this
    *     base, for example {@code http://127.0.0.1:5000}; the path is kept
    */
-  public GoogleClient(TokenSource tokens, String testBase, int retries, Sleeper sleeper) {
-    this(tokens, testBase, retries, sleeper, Duration.ofSeconds(60));
-  }
-
-  /** As above, with the call's time limit (tests use a short one). */
-  GoogleClient(
-      TokenSource tokens, String testBase, int retries, Sleeper sleeper, Duration timeout) {
-    this(Http.plain(), tokens, testBase, retries, sleeper, timeout);
-  }
-
-  /** As above, over {@code http} (see {@link Http}: the server's outbound path). */
   GoogleClient(
       HttpClient http,
       TokenSource tokens,

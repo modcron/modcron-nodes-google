@@ -49,7 +49,7 @@ class GoogleBodyTimeTest {
   }
 
   GoogleClient client() {
-    return new GoogleClient(
+    return TestHttp.google(
         () -> "tok",
         "http://127.0.0.1:" + server.getAddress().getPort(),
         0,

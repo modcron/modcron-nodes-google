@@ -98,9 +98,16 @@ class PluginUnloadTest {
             new Class<?>[] {tokens},
             (p, m, a) -> m.getName().equals("accessToken") ? "t" : null);
     Object noSleep = Proxy.newProxyInstance(cl, new Class<?>[] {sleeper}, (p, m, a) -> null);
-    var constructor = client.getDeclaredConstructor(tokens, String.class, int.class, sleeper);
+    // a client without a host, made through the plugin loader's own Http (the tests' TestHttp is not
+    // in this loader)
+    var of = cl.loadClass("com.modcron.nodes.google.Http").getDeclaredMethod("of", java.net.http.HttpClient.Builder.class);
+    of.setAccessible(true);
+    Object http = of.invoke(null, java.net.http.HttpClient.newBuilder());
+    var constructor =
+        client.getDeclaredConstructor(
+            java.net.http.HttpClient.class, tokens, String.class, int.class, sleeper, java.time.Duration.class);
     constructor.setAccessible(true);
-    return constructor.newInstance(token, base, 0, noSleep);
+    return constructor.newInstance(http, token, base, 0, noSleep, java.time.Duration.ofSeconds(60));
   }
 
   static void useTheClient(ClassLoader cl, String base) throws Exception {

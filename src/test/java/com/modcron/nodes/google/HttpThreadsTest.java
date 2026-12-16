@@ -35,7 +35,7 @@ class HttpThreadsTest {
     server.start();
     try {
       var client =
-          new GoogleClient(
+          TestHttp.google(
               () -> "t", "http://127.0.0.1:" + server.getAddress().getPort(), 0, ms -> {});
       client.json(Req.get("https://x.googleapis.com/warm-up"));
       var threads = ManagementFactory.getThreadMXBean();

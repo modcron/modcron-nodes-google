@@ -143,7 +143,7 @@ class GoogleClientTest {
             }
           });
       var client =
-          new GoogleClient(
+          TestHttp.google(
               () -> "t", "http://127.0.0.1:" + server.getLocalPort(), 3, fake.sleeps::add);
       for (String method : List.of("POST", "PATCH")) {
         int before = accepted.get();
@@ -165,7 +165,7 @@ class GoogleClientTest {
     try (var s = new java.net.ServerSocket(0)) {
       port = s.getLocalPort();
     }
-    var client = new GoogleClient(() -> "t", "http://127.0.0.1:" + port, 3, fake.sleeps::add);
+    var client = TestHttp.google(() -> "t", "http://127.0.0.1:" + port, 3, fake.sleeps::add);
     assertThatThrownBy(() -> client.send(Req.of("POST", "https://x.googleapis.com/c")))
         .hasMessageStartingWith("Could not connect to Google (nothing was sent)");
   }
@@ -224,7 +224,7 @@ class GoogleClientTest {
             s.headers().get("authorization").equals("Bearer t2")
                 ? FakeGoogle.Answer.ok("{}")
                 : FakeGoogle.Answer.error(401, "UNAUTHENTICATED", "expired"));
-    new GoogleClient(ts, fake.base(), 3, ms -> {}).json(Req.get("https://x.googleapis.com/a"));
+    TestHttp.google(ts, fake.base(), 3, ms -> {}).json(Req.get("https://x.googleapis.com/a"));
     assertThat(invalidated.get()).isEqualTo(1);
     assertThat(fake.seen).hasSize(2);
   }
@@ -264,7 +264,7 @@ class GoogleClientTest {
           s -> FakeGoogle.Answer.error(403, "PERMISSION_DENIED", "Insufficient Permission"));
       CountingTokens t = new CountingTokens(false);
       assertThatThrownBy(() ->
-              new GoogleClient(t, fake.base(), 3, ms -> {})
+              TestHttp.google(t, fake.base(), 3, ms -> {})
                   .send(Req.of(method, "https://gmail.googleapis.com/f" + method)))
           .as(method)
           .isInstanceOfSatisfying(GoogleException.class, e -> assertThat(e.code()).isEqualTo(403));
@@ -286,7 +286,7 @@ class GoogleClientTest {
                 ? FakeGoogle.Answer.ok("{}")
                 : FakeGoogle.Answer.error(403, "PERMISSION_DENIED", "no"));
     CountingTokens t = new CountingTokens(true);
-    new GoogleClient(t, fake.base(), 3, ms -> {}).json(Req.get("https://x.googleapis.com/r"));
+    TestHttp.google(t, fake.base(), 3, ms -> {}).json(Req.get("https://x.googleapis.com/r"));
     assertThat(t.invalidated.get()).isEqualTo(1);
     assertThat(fake.seen).hasSize(2);
   }
@@ -301,7 +301,7 @@ class GoogleClientTest {
             n.incrementAndGet() == 1
                 ? FakeGoogle.Answer.rate(403, "userRateLimitExceeded")
                 : FakeGoogle.Answer.ok("{}"));
-    new GoogleClient(new CountingTokens(false), fake.base(), 3, ms -> {})
+    TestHttp.google(new CountingTokens(false), fake.base(), 3, ms -> {})
         .send(Req.of("POST", "https://gmail.googleapis.com/rl"));
     assertThat(n.get()).isEqualTo(2);
   }
@@ -316,7 +316,7 @@ class GoogleClientTest {
 
   @Test
   void theTokenIsNeverSentToAnotherHost() {
-    var real = new GoogleClient(() -> "secret-token", null, 5, ms -> {});
+    var real = TestHttp.google(() -> "secret-token", null, 5, ms -> {});
     for (String url :
         new String[] {
           "https://evil.example.com/x",

@@ -37,7 +37,7 @@ class PollerMatrixTest {
       new ClientSource() {
         @Override
         public GoogleClient client(com.modcron.node.NodeHost<?> host, String service) {
-          return new GoogleClient(
+          return TestHttp.google(
               Accounts.tokens(host, service), FAKES.get(service).base(), 3, ms -> {});
         }
 
@@ -47,7 +47,7 @@ class PollerMatrixTest {
             String service,
             GoogleClient.Sleeper wait,
             TokenSource tokens) {
-          return new GoogleClient(tokens, FAKES.get(service).base(), 3, ms -> {});
+          return TestHttp.google(tokens, FAKES.get(service).base(), 3, ms -> {});
         }
       };
 

@@ -45,11 +45,7 @@ final class Http {
     return client;
   }
 
-  /** For tests: a client without a host (the JDK's defaults), and a way to start afresh. */
-  static HttpClient plain() {
-    return of(HttpClient.newBuilder());
-  }
-
+  /** For tests: a way to start afresh. */
   static synchronized void reset() {
     if (client != null) {
       client.shutdownNow();

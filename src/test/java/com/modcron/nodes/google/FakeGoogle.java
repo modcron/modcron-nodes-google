@@ -189,7 +189,7 @@ class FakeGoogle implements AutoCloseable {
 
   /** A client that talks to this fake, with a fixed token and no real waiting. */
   GoogleClient client() {
-    return new GoogleClient(() -> token, base(), 3, sleeps::add);
+    return TestHttp.google(() -> token, base(), 3, sleeps::add);
   }
 
   /** A source of clients of this fake; a trigger's are signed with the token of its poll. */
@@ -211,7 +211,7 @@ class FakeGoogle implements AutoCloseable {
           String service,
           GoogleClient.Sleeper wait,
           TokenSource tokens) {
-        return new GoogleClient(tokens, base(), 3, sleeps::add);
+        return TestHttp.google(tokens, base(), 3, sleeps::add);
       }
     };
   }
