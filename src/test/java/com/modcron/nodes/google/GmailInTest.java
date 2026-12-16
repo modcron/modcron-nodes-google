@@ -189,6 +189,73 @@ class GmailInTest {
     assertThat(ids(h)).containsExactly("m1");
   }
 
+  /**
+   * A flow that is backed up refuses the mail: the poll says so in the log and the alarm, the place
+   * stays, and the next poll after the flow takes messages again sends it once and clears the alarm.
+   */
+  /**
+   * A refusal that comes after the stop (the engine ends a wait for room at a stop with one) is not
+   * a busy flow: no alarm, no line, nothing sent, and the next start carries on from the same place.
+   */
+  @Test
+  void aRefusalAfterTheStopRaisesNoAlarm() throws Exception {
+    var h = host(config("INBOX", null, "from-now", false));
+    node.tick(h);
+    mail.add("a@x.com", "one", "t", "INBOX");
+    h.beforeRefusal = () -> node.stop(h);
+    h.backedUp = "'t' was stopped while its message waited for room in 'b'; nothing was emitted";
+    node.tick(h);
+    Thread.interrupted(); // the tick ran on this thread
+    assertThat(h.alarm).isNull();
+    assertThat(h.logLines).noneMatch(l -> l.contains("The server is busy"));
+    assertThat(h.emitted).isEmpty();
+    h.backedUp = null;
+    h.beforeRefusal = null;
+    var again = new GmailIn(fake.source()); // a new start carries on from the saved place
+    again.tick(h);
+    assertThat(ids(h)).containsExactly("m1");
+  }
+
+  @Test
+  void aBackedUpFlowRaisesTheAlarmAndLosesNoMail() throws Exception {
+    var h = host(config("INBOX", null, "from-now", false));
+    node.tick(h);
+    mail.add("a@x.com", "one", "t", "INBOX");
+    String why = "the inbox of Output out is closed for want of memory";
+    h.backedUp = why;
+    node.tick(h);
+    node.tick(h);
+    String text =
+        "The server is busy ("
+            + why
+            + "): the trigger's place stays where it was, and the next poll tries again";
+    assertThat(h.alarm).isEqualTo(text);
+    assertThat(h.logLines).filteredOn(l -> l.equals("warn: " + text)).hasSize(2);
+    assertThat(h.emitted).isEmpty();
+    h.backedUp = null;
+    node.tick(h);
+    assertThat(ids(h)).containsExactly("m1");
+    assertThat(h.alarm).isNull();
+    node.tick(h);
+    assertThat(ids(h)).containsExactly("m1");
+  }
+
+  /** Polled by hand while the flow is backed up: the caller is told, and the alarm is raised. */
+  @Test
+  void aBackedUpFlowFailsAPollByHandInWords() throws Exception {
+    var h = host(config("INBOX", null, "from-now", false));
+    node.tick(h);
+    mail.add("a@x.com", "one", "t", "INBOX");
+    h.backedUp = "the inbox of Output out is closed for want of memory";
+    assertThatThrownBy(() -> node.trigger(h, null))
+        .isInstanceOf(com.modcron.node.NodeError.class)
+        .hasMessage("The server is busy: the inbox of Output out is closed for want of memory");
+    assertThat(h.alarm).startsWith("The server is busy (the inbox of Output out");
+    h.backedUp = null;
+    node.tick(h);
+    assertThat(ids(h)).containsExactly("m1");
+  }
+
   @Test
   void changingTheLabelStartsAgain() throws Exception {
     var h = host(config("INBOX", null, "from-now", false));

@@ -173,9 +173,34 @@ class TestHost<C extends Record> implements TriggerHost<C> {
     return new TestMessage(payload, Set.of(), 5, List.of(), null);
   }
 
+  /** Not null: every emit is refused with these words, as the engine does when the flow is backed up. */
+  volatile String backedUp;
+
+  /** Not null: runs just before an emit is refused (e.g. a stop, as when the stop ended the wait). */
+  volatile Runnable beforeRefusal;
+
+  private volatile String backedUpAfter;
+  private volatile int takeUntil;
+
+  /** The flow backs up after it has taken this many more messages; null words: it takes all again. */
+  void backUpAfter(int more, String words) {
+    takeUntil = emitted.size() + more;
+    backedUpAfter = words;
+  }
+
   public void emit(String output, Message message) {
     if (disabled) {
       throw new com.modcron.node.TriggerDisabled("disabled");
+    }
+    if (backedUp != null) {
+      Runnable before = beforeRefusal;
+      if (before != null) {
+        before.run();
+      }
+      throw new com.modcron.node.Overloaded(backedUp);
+    }
+    if (backedUpAfter != null && emitted.size() >= takeUntil) {
+      throw new com.modcron.node.Overloaded(backedUpAfter);
     }
     emitted.add(new Object[] {output, message});
   }

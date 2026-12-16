@@ -109,6 +109,28 @@ class DriveInTest {
         .isEqualTo("2026-12-02T10:00:00.000Z");
   }
 
+  /** The flow backs up part-way through the changes: the rest come once, later, none twice. */
+  @Test
+  void aBackedUpFlowLosesNoChange() throws Exception {
+    changes.add(change("old", "p", false, T0, T0));
+    var h = new TestHost<>(cfg(null, false));
+    node.pollOnce(h);
+    changes.add(change("a", "p", false, T1, T1));
+    changes.add(change("b", "p", false, T0, T1));
+    changes.add(change("c", "p", false, T1, T1));
+    h.backUpAfter(1, "the inbox of Output out is closed for want of memory");
+    node.tick(h);
+    node.tick(h);
+    assertThat(got(h)).containsExactly("a:created");
+    assertThat(h.alarm).startsWith("The server is busy (");
+    h.backUpAfter(0, null);
+    node.tick(h);
+    assertThat(got(h)).containsExactly("a:created", "b:updated", "c:created");
+    assertThat(h.alarm).isNull();
+    node.tick(h);
+    assertThat(h.emitted).hasSize(3);
+  }
+
   @Test
   void triggeredByHandItPollsOnceNowAsALoopPollWould() throws Exception {
     changes.add(change("old", "p", false, T0, T0));

@@ -6,6 +6,7 @@ import com.modcron.node.Context;
 import com.modcron.node.ContextFull;
 import com.modcron.node.NeedsSigningIn;
 import com.modcron.node.NodeError;
+import com.modcron.node.Overloaded;
 import com.modcron.node.Problem;
 import com.modcron.node.Registration;
 import com.modcron.node.TriggerDisabled;
@@ -83,7 +84,11 @@ abstract class PollingTrigger<C extends Record> implements TriggerNode<C>, Trigg
           + " that works clears the alarm. If the node's context is full and the saved place cannot"
           + " be written, the alarm says so, the place stays where it was, the poll does not count"
           + " towards the 5, and the next poll tries again; what was already sent is not sent again"
-          + " while the node runs.";
+          + " while the node runs."
+          + " If the flow is backed up, the server makes the poll wait for room or refuses a"
+          + " message; a refusal is told: the alarm says so, the place stays where it was, the poll"
+          + " does not count towards the 5, and the next poll tries again. Either way nothing"
+          + " is lost.";
 
   /** What a switch of account does, for the node descriptions. */
   static final String ACCOUNT_HELP =
@@ -519,6 +524,11 @@ abstract class PollingTrigger<C extends Record> implements TriggerNode<C>, Trigg
         at = place[0];
       }
       succeeded(host);
+    } catch (Overloaded e) {
+      // Before TriggerDisabled: Overloaded is one. The flow or the memory is short, not stopped.
+      if (!stopped) {
+        busy(host, e);
+      }
     } catch (TriggerDisabled e) {
       // Nothing is sent while the trigger is disabled; the cursor has not moved, so look again.
     } catch (InterruptedException e) {
@@ -540,6 +550,27 @@ abstract class PollingTrigger<C extends Record> implements TriggerNode<C>, Trigg
       polling = null;
       pollLock.unlock();
     }
+  }
+
+  /**
+   * The server refused a message: the flow is backed up or the memory short ({@link Overloaded}).
+   * The place stays where it was, nothing counts towards failing, and the next poll tries again;
+   * the next poll that works clears the alarm.
+   */
+  private void busy(TriggerHost<C> host, Overloaded e) {
+    String text = busyText(e);
+    host.log().warn(text);
+    try {
+      host.alarm(text);
+    } catch (TriggerDisabled stale) {
+      // The listener went stale meanwhile (a reset or deploy); the new one polls on.
+    }
+  }
+
+  static String busyText(Overloaded e) {
+    return "The server is busy ("
+        + Why.of(e)
+        + "): the trigger's place stays where it was, and the next poll tries again";
   }
 
   /**
@@ -819,6 +850,9 @@ abstract class PollingTrigger<C extends Record> implements TriggerNode<C>, Trigg
     try {
       checkedPoll(host, new String[1]);
       succeeded(host);
+    } catch (Overloaded e) {
+      busy(host, e);
+      throw new NodeError("The server is busy: " + Why.of(e), e);
     } catch (TriggerDisabled | InterruptedException e) {
       throw e;
     } catch (ContextFull e) {

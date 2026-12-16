@@ -274,6 +274,47 @@ class CalendarInTest {
     assertThat(summaries(h)).contains("later:created").hasSize(3);
   }
 
+  /** The flow backs up after the first of two changed events: the second comes once, later. */
+  @Test
+  void aBackedUpFlowLosesNoChangedEvent() throws Exception {
+    var h = host(cfg("changes", "from-now", false, 10));
+    node.pollOnce(h);
+    cal.put("a", "A", "2026-12-06T09:00:00Z");
+    cal.put("b", "B", "2026-12-06T10:00:00Z");
+    h.backUpAfter(1, "the inbox of Output out is closed for want of memory");
+    node.tick(h);
+    node.tick(h);
+    assertThat(summaries(h)).containsExactly("a:created");
+    assertThat(h.alarm).startsWith("The server is busy (");
+    h.backUpAfter(0, null);
+    node.tick(h);
+    assertThat(summaries(h)).containsExactly("a:created", "b:created");
+    assertThat(h.alarm).isNull();
+    node.tick(h);
+    assertThat(h.emitted).hasSize(2);
+  }
+
+  /** In before-start mode too: an event the flow refused is sent once there is room. */
+  @Test
+  void aBackedUpFlowLosesNoEventBeforeItStarts() throws Exception {
+    cal.put("one", "One", "2026-12-02T10:05:00Z");
+    cal.put("two", "Two", "2026-12-02T10:08:00Z");
+    var h = host(cfg("before-start", null, false, 10));
+    h.backUpAfter(1, "the inbox of Output out is closed for want of memory");
+    node.tick(h);
+    node.tick(h);
+    assertThat(h.emitted).hasSize(1);
+    assertThat(h.alarm).startsWith("The server is busy (");
+    h.backUpAfter(0, null);
+    node.tick(h);
+    assertThat(h.emitted).hasSize(2);
+    assertThat(h.emitted.stream().map(e -> ((Message) e[1]).payload().get("id").asString()))
+        .containsExactlyInAnyOrder("one", "two");
+    assertThat(h.alarm).isNull();
+    node.tick(h);
+    assertThat(h.emitted).hasSize(2);
+  }
+
   @Test
   void beforeStartSendsEachEventOnceWithinTheLeadTime() throws Exception {
     cal.put("soon", "Soon", "2026-12-02T10:08:00Z");
