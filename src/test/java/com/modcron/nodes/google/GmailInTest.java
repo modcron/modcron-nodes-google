@@ -290,16 +290,40 @@ class GmailInTest {
   }
 
   @Test
-  void startPollsAtOnceInTheBackgroundAndStopEndsIt() throws Exception {
+  void startPollsAtOnceOnATickOfTheEnginesScheduleAndStopEndsIt() throws Exception {
     mail.add("a@x.com", "there", "t", "INBOX");
     var c = new GmailIn.Config("acc", "INBOX", null, 60, "existing", 10, false, false);
     var h = host(c);
+    h.clock = java.time.Clock.fixed(java.time.Instant.parse("2026-12-17T08:00:00Z"), java.time.ZoneOffset.UTC);
     node.start(h);
+    // The schedule counts from a last run one interval ago: its first tick is due at once.
+    assertThat(h.every).isEqualTo(java.time.Duration.ofSeconds(60));
+    assertThat(h.lastRun).isEqualTo(h.now().minus(h.every));
     for (int i = 0; i < 100 && h.emitted.isEmpty(); i++) {
       Thread.sleep(50);
     }
     node.stop(h);
     assertThat(ids(h)).containsExactly("m1");
+  }
+
+  @Test
+  void aStartOnTheSavedPlaceOfTheReleasedVersionPollsAtOnceWithNothingLostOrTwice()
+      throws Exception {
+    var h = host(config("INBOX", null, "from-now", false));
+    node.pollOnce(h);
+    mail.add("a@x.com", "one", "t", "INBOX");
+    node.pollOnce(h); // the node context as the released version saved it: m1 sent
+    assertThat(ids(h)).containsExactly("m1");
+    mail.add("a@x.com", "two", "t", "INBOX");
+    var started = new GmailIn(fake.source()); // the new code, started on that context
+    started.start(h);
+    for (int i = 0; i < 100 && ids(h).size() < 2; i++) {
+      Thread.sleep(50);
+    }
+    started.stop(h);
+    assertThat(ids(h)).containsExactly("m1", "m2");
+    new GmailIn(fake.source()).pollOnce(h); // the place moved past m2: nothing again
+    assertThat(ids(h)).containsExactly("m1", "m2");
   }
 
   /**

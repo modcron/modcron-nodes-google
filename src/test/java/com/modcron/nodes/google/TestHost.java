@@ -68,6 +68,7 @@ class TestHost<C extends Record> implements TriggerHost<C> {
   String cronExpression;
   ZoneId cronZone;
   Consumer<ScheduledRun> tick;
+  java.time.Instant lastRun;
 
   TestHost(C config) {
     this.config = config;
@@ -194,6 +195,22 @@ class TestHost<C extends Record> implements TriggerHost<C> {
         TestHost.this.every = interval;
         tick = t;
         return () -> registrationClosed = true;
+      }
+
+      /**
+       * As the engine at a server start: a tick due at once (the last run one interval ago or
+       * more) runs once at once, on a thread of its own as a server runs each tick.
+       */
+      public Registration every(
+          Duration interval, java.time.Instant lastRun, Consumer<ScheduledRun> t) {
+        Registration r = every(interval, t);
+        TestHost.this.lastRun = lastRun;
+        java.time.Instant now = now();
+        if (lastRun != null && !lastRun.plus(interval).isAfter(now)) {
+          ScheduledRun run = new ScheduledRun(lastRun.plus(interval), now);
+          Thread.ofVirtual().name("test-tick").start(() -> t.accept(run));
+        }
+        return r;
       }
 
       public Registration cron(String expression, ZoneId zone, Consumer<ScheduledRun> t) {

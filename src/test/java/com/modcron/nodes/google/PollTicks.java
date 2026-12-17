@@ -12,8 +12,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 
 /**
- * Ticks for tests that start a {@link PollingTrigger}. It polls once at start on its own thread,
- * and a tick that finds a poll running is skipped (one worker, no parallel polls: the product is
+ * Ticks for tests that start a {@link PollingTrigger}. Its poll at start is a tick due at once
+ * (on a test host, on a thread of its own), and a tick that finds a poll running is skipped (one worker, no parallel polls: the product is
  * right). A test that ticks right after it saw the poll begin, or its first effect, would lose the
  * tick on a loaded host: the poll is still finishing. These helpers give such a tick again until no
  * poll was running, and say when a tick is over. The skip says so in the node log, so a tick

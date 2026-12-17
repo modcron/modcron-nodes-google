@@ -93,6 +93,7 @@ class ContextFullTest {
               .accessToken(svc, "tok")
               .contextBytes(64 * 1024)
               .start()) {
+        h.advance(Duration.ZERO); // the poll at start: a tick due at once
         PollerMatrixTest.awaitCursor(h); // the first run saved page token 1
         fill(h);
 

@@ -31,9 +31,10 @@ A plugin catalogue will later replace the manual download. A plugin is Java code
 
 The triggers poll. The interval is a setting on each (default 60 seconds, at least 5); the cursor (Gmail history id,
 Calendar sync token, Drive page token) is kept in node context, so a restart carries on without missing or repeating.
-Polling runs on the engine's schedule, and once at once when the trigger starts. A disabled trigger is stopped: it does
-not poll and does not call Google at all (also not once at its start, if it is deployed disabled). Enabling a poller
-polls at once and catches up from where it stopped: the saved place is in node context, which a disable keeps, so
+Polling runs on the engine's schedule, the poll at start too: at a server start or a deploy the trigger polls at once.
+A disabled trigger is stopped: it does not poll and does not call Google at all (also not once at its start, if it is
+deployed disabled). An enabled poller polls one interval after the enable, never at once, and catches up from where it
+stopped: the saved place is in node context, which a disable keeps, so
 nothing is missed or sent twice. If it is disabled part-way through a poll, what was not yet sent is found again after
 the enable (the saved place did not move).
 

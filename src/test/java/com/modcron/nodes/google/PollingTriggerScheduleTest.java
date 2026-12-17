@@ -73,19 +73,44 @@ class PollingTriggerScheduleTest {
   void aDisabledTriggerDoesNotPoll() throws Exception {
     CountingPoller.POLLS.set(0);
     try (NodeHarness h = NodeHarness.of(CountingPoller.class).config(new Every(60)).start()) {
-      waitFor(1); // the poll at start
+      h.advance(Duration.ZERO); // the poll at start: a tick due at once
+      waitFor(1);
       h.advance(Duration.ofSeconds(60));
       waitFor(2);
       h.disable();
       h.advance(Duration.ofMinutes(10));
       Thread.sleep(200);
       assertThat(CountingPoller.POLLS).as("no poll while disabled").hasValue(2);
-      // enabling starts a new instance (a disabled trigger is stopped and
-      // enable starts it anew), and the poller polls once at start: it picks up at once
+      // enabling starts a new instance (a disabled trigger is stopped and enable starts it anew),
+      // whose first poll comes one interval after the enable, never at once
       h.enable();
+      h.advance(Duration.ZERO);
+      h.advance(Duration.ofSeconds(59));
+      Thread.sleep(200);
+      assertThat(CountingPoller.POLLS).as("no poll before an interval after the enable").hasValue(2);
+      h.advance(Duration.ofSeconds(1));
       waitFor(3);
       h.advance(Duration.ofSeconds(60));
       waitFor(4);
+    }
+  }
+
+  /**
+   * The poll at start is a tick of the engine's schedule (so inside the engine's call into the
+   * node), not a thread of its own: the harness runs a tick due at once only at an advance, on the
+   * thread that advances. A server start polls at once again.
+   */
+  @Test
+  void thePollAtStartIsATickOfTheEngineSchedule() throws Exception {
+    CountingPoller.POLLS.set(0);
+    try (NodeHarness h = NodeHarness.of(CountingPoller.class).config(new Every(60)).start()) {
+      Thread.sleep(300);
+      assertThat(CountingPoller.POLLS).as("no poll outside the engine's ticks").hasValue(0);
+      h.advance(Duration.ZERO);
+      assertThat(CountingPoller.POLLS).as("polled within the tick").hasValue(1);
+      h.restart();
+      h.advance(Duration.ZERO);
+      assertThat(CountingPoller.POLLS).as("a server start polls at once").hasValue(2);
     }
   }
 

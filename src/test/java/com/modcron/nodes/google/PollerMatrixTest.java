@@ -289,10 +289,11 @@ class PollerMatrixTest {
               .startingAt(T0)
               .accessToken(svc, "tok");
       try (NodeHarness h = b.start()) {
+        h.advance(Duration.ZERO); // the poll at start: a tick due at once
         if (c.startError == null) {
           awaitCursor(h);
         } else {
-          // The poll at start runs on its own thread: wait for it to fail before time moves.
+          // Wait for the poll at start to fail before time moves.
           long end = System.nanoTime() + Duration.ofSeconds(10).toNanos();
           while (h.logLines().stream().noneMatch(l -> l.level().ordinal() >= 2)
               && System.nanoTime() < end) {
@@ -358,7 +359,7 @@ class PollerMatrixTest {
     }
   }
 
-  /** Waits until the first run has saved a place (the poll at start runs on its own thread). */
+  /** Waits until the first run has saved a place. */
   static void awaitCursor(NodeHarness h) throws InterruptedException {
     long end = System.nanoTime() + Duration.ofSeconds(10).toNanos();
     // The cursor, not the account kept beside it (written first, before the first run's calls).
@@ -569,11 +570,12 @@ class PollerMatrixTest {
               .startingAt(T0)
               .accessToken(svc, "tok")
               .start()) {
+        h.advance(Duration.ZERO); // the poll at start: a tick due at once
         awaitCursor(h);
         forbidden.set(true); // for 5 s: one poll
         int ticks = PollTicks.finished();
         h.advance(Duration.ofSeconds(5));
-        PollTicks.awaitFinished(ticks + 1); // its tick, given again if the poll at start ran on
+        PollTicks.awaitFinished(ticks + 1); // its tick, given again if a poll before ran on
         settle(h);
         assertThat(h.alarm()).isNotNull();
         assertThat(h.alarm().text()).startsWith("Google refused access");

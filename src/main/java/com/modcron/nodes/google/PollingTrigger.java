@@ -22,9 +22,11 @@ import tools.jackson.databind.JsonNode;
 
 /**
  * A trigger that asks Google for what is new, again and again, with a cursor it keeps in node
- * context. It polls once at start, then on the ticks of the engine's schedule. A disabled trigger
- * is stopped (no ticks, no poll at start); enabling starts it anew, which polls at once from the
- * saved place. It can be triggered by hand: one poll now, under the same lock as the scheduled
+ * context. Every poll is a tick of the engine's schedule, the poll at start too, so it runs inside
+ * the engine's call into the node. A disabled trigger is stopped (no ticks, no poll at start);
+ * enabling starts it anew from the saved place, with its first poll one interval later (the engine
+ * gives a schedule started by an enable its next run on its beat, never one at once); a server
+ * start or a deploy polls at once. It can be triggered by hand: one poll now, under the same lock as the scheduled
  * ones.
  *
  * <p>A failed poll is one of three kinds of {@link Trouble} (poller rule):
@@ -66,7 +68,9 @@ abstract class PollingTrigger<C extends Record> implements TriggerNode<C>, Trigg
 
   /** How the trigger handles failed polls, for the node descriptions. */
   static final String FAILURES_HELP =
-      " Enabling a poller polls at once and catches up from where it stopped. A trigger has no"
+      " A poller polls at once when the server starts or the flow is deployed. Enabled again, it"
+          + " polls one interval after the enable and catches up from where it stopped. A trigger"
+          + " has no"
           + " error output: a failed poll is written to the node log and tried again. While Google"
           + " cannot be reached (no connection, a timeout, throttling, any 5xx) it keeps trying,"
           + " waiting longer each time but at most 15 minutes, and skips nothing; meanwhile the"
@@ -460,30 +464,35 @@ abstract class PollingTrigger<C extends Record> implements TriggerNode<C>, Trigg
   }
 
   /**
-   * Polls once at once, then on each tick of the engine's schedule. The engine runs no tick while
-   * the trigger is disabled (or failed), so a disabled trigger does not call Google.
+   * Polls on each tick of the engine's schedule, the first at once: the schedule counts from a last
+   * run one interval ago, so the poll at start is a tick like the others, inside the engine's call
+   * into the node. After an enable the engine gives the next tick on the schedule's beat, so the
+   * first poll comes one interval later. The engine runs no tick while the trigger is disabled (or
+   * failed), so a disabled trigger does not call Google.
    */
   @Override
   public void start(TriggerHost<C> host) {
     stopped = false;
     stopping = new java.util.concurrent.CountDownLatch(1);
     Duration every = interval(host.config());
-    ticks = host.schedule().every(every, run -> round(host, every));
-    Thread.ofVirtual().name("google-poll-" + host.node().name()).start(() -> round(host, every));
+    // A tick due at once from inside start() waits until start() has returned.
+    ticks = host.schedule().every(every, host.now().minus(every), run -> round(host, every));
   }
 
   @Override
   public void stop(TriggerHost<C> host) {
     stopped = true;
     stopping.countDown();
-    Registration r = ticks;
-    if (r != null) {
-      r.close();
-    }
+    // The poll first (it may wait for room in an emit), then the schedule. The engine has
+    // closed the schedule before it stops a trigger, so this order is only a precaution.
     Thread t = polling;
     // Not the poll that is stopping itself (a failed poll calls stop, then host.fail).
     if (t != null && t != Thread.currentThread()) {
       t.interrupt();
+    }
+    Registration r = ticks;
+    if (r != null) {
+      r.close();
     }
   }
 
