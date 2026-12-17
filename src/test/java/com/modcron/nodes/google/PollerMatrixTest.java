@@ -349,7 +349,7 @@ class PollerMatrixTest {
                         + l.text().replaceAll("\\(\\d+ in a row, \\d+", "(N in a row, N"))
                 .distinct()
                 .limit(5)
-                .map(t -> t.length() > 160 ? t.substring(0, 160) : t)
+                .map(t -> t.length() > 400 ? t.substring(0, 400) : t)
                 .toList();
         return new Outcome(
             c, during, alarmDuring, emittedDuring, after, h.alarm() != null, out, lines);
@@ -515,7 +515,25 @@ class PollerMatrixTest {
         assertThat(o.emittedDuring()).as(what).isZero();
         assertThat(o.lines())
             .as(what)
-            .anyMatch(l -> l.contains("needs signing in again") || l.contains("refused access"));
+            .anyMatch(
+                l ->
+                    what.contains("token: NeedsSigningIn")
+                        // nobody has signed the service in: the next step, in these words only
+                        ? l.contains("Google is not signed in yet: open the service")
+                        : l.contains("needs signing in again") || l.contains("refused access"));
+        if (what.contains("token: NeedsSigningIn")) {
+          // The words of the alarm and of the stop, whole: no "may need signing in again" in front
+          // of the next step, and one full stop before "Polling has stopped".
+          assertThat(o.lines()).as(what).noneMatch(l -> l.contains("may need signing in again"));
+          assertThat(o.lines())
+              .as(what)
+              .anyMatch(
+                  l ->
+                      l.matches(
+                          "(?s).*Google is not signed in yet: open the service '[^']+' in Settings"
+                              + " › Services and press Sign in\\. Polling has stopped; sign in,"
+                              + " then reset or deploy the node\\..*"));
+        }
         assertThat(a.status()).as(what).isEqualTo(NodeStatus.ENABLED);
         assertThat(o.alarmAfter()).as(what).isFalse();
         assertThat(o.emitted()).as(what).containsExactly("new1");

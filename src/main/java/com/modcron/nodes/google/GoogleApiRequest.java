@@ -182,9 +182,6 @@ public class GoogleApiRequest implements ProcessNode<GoogleApiRequest.Config> {
   @Override
   public List<Problem> validate(Config c, DraftView draft) {
     List<Problem> p = new java.util.ArrayList<>();
-    if (blank(c.service())) {
-      p.add(Problem.error("service", "Choose a Google account service."));
-    }
     if (blank(c.url())) {
       p.add(Problem.error("url", "Enter an address."));
     } else if (!c.url().contains("{{")) {

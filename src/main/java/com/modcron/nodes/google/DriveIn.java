@@ -96,9 +96,6 @@ public class DriveIn extends PollingTrigger<DriveIn.Config> implements TriggerNo
   @Override
   public List<Problem> validate(Config c, DraftView draft) {
     List<Problem> p = new ArrayList<>();
-    if (blank(c.service())) {
-      p.add(Problem.error("service", "Choose a Google account service."));
-    }
     Problem s = checkSeconds(c.pollSeconds());
     if (s != null) {
       p.add(s);

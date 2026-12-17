@@ -312,8 +312,15 @@ class TestHost<C extends Record> implements TriggerHost<C> {
   /** The access token of every service: a fake one (tests never hold a real token). */
   volatile String token = "host-token";
 
+  /** The server says nobody has signed the service in. */
+  volatile boolean signedOut;
+
   @Override
   public String accessToken(String serviceName) throws com.modcron.node.NodeError {
+    if (signedOut) {
+      throw new com.modcron.node.NeedsSigningIn(
+          serviceName, "Service '" + serviceName + "' is not signed in: default/" + serviceName + " is not signed in.");
+    }
     return token;
   }
 }

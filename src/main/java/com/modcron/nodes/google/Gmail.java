@@ -266,9 +266,6 @@ public class Gmail implements ProcessNode<Gmail.Config> {
   @Override
   public List<Problem> validate(Config c, com.modcron.node.DraftView draft) {
     List<Problem> p = new ArrayList<>();
-    if (blank(c.service())) {
-      p.add(Problem.error("service", "Choose a Google account service."));
-    }
     if (blank(c.operation())) {
       p.add(Problem.error("operation", "Choose an operation."));
     } else if (!OPERATIONS.contains(c.operation())) {

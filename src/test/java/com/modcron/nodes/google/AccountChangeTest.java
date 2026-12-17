@@ -229,6 +229,15 @@ class AccountChangeTest {
   }
 
   @Test
+  void aServiceNobodyHasSignedInIsSaidAsANextStepWithNoIdsOfTheServer() {
+    var h = host("from-now");
+    h.signedOut = true;
+    org.assertj.core.api.Assertions.assertThatThrownBy(() -> Accounts.tokens(h, "acc").accessToken())
+        .isInstanceOf(com.modcron.node.NeedsSigningIn.class)
+        .hasMessage("Google is not signed in yet: open the service 'acc' in Settings › Services and press Sign in.");
+  }
+
+  @Test
   void everyCallOfAPollCarriesTheTokenTheAccountWasCheckedWith() throws Exception {
     var h = host("from-now");
     node.tick(h);

@@ -286,7 +286,7 @@ class GmailInTest {
     assertThat(p).extracting(Problem::field).containsExactly("pollSeconds");
     assertThat(node.validate(new GmailIn.Config("", "", null, 60, null, null, true, false), null))
         .extracting(Problem::field)
-        .containsExactly("service", "whenLabelAdded");
+        .containsExactly("whenLabelAdded");
   }
 
   @Test

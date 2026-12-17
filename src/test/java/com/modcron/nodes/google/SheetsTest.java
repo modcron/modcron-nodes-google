@@ -198,7 +198,7 @@ class SheetsTest {
             node.validate(
                 new Sheets.Config("", "x", "", null, null, null, null, null, null, null), null))
         .extracting(com.modcron.node.Problem::field)
-        .containsExactly("service", "operation", "spreadsheetId");
+        .containsExactly("operation", "spreadsheetId");
   }
 
   @Test

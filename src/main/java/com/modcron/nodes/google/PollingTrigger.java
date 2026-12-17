@@ -646,7 +646,9 @@ abstract class PollingTrigger<C extends Record> implements TriggerNode<C>, Trigg
                 + service
                 + "' may need signing in again, or the signed-in account has no rights to this"
                 + " mailbox, calendar or folder"
-            : "The service '" + service + "' may need signing in again: " + Why.of(e);
+            : e instanceof NeedsSigningIn
+                ? Accounts.notSignedIn(service)
+                : "The service '" + service + "' may need signing in again: " + Why.of(e);
     host.alarm(alarm);
     notBefore = null;
     if (signInTries < GIVE_UP_AFTER) {
@@ -657,6 +659,8 @@ abstract class PollingTrigger<C extends Record> implements TriggerNode<C>, Trigg
     String text =
         forbidden
             ? alarm + ". Polling has stopped; fix it, then reset or deploy the node."
+            : e instanceof NeedsSigningIn
+                ? alarm + " Polling has stopped; sign in, then reset or deploy the node."
             : "The service '"
                 + service
                 + "' needs signing in again: "

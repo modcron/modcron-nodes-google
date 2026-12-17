@@ -316,6 +316,6 @@ class CalendarInTest {
     var bad = new CalendarIn.Config("", "primary", "sometimes", 10, 1, null, false);
     assertThat(node.validate(bad, null))
         .extracting(com.modcron.node.Problem::field)
-        .containsExactly("service", "pollSeconds", "mode");
+        .containsExactly("pollSeconds", "mode"); // the service is the server's check, said once there
   }
 }

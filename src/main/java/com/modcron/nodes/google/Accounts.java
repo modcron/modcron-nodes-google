@@ -39,6 +39,13 @@ final class Accounts {
         }
       };
 
+  /** What a node says of a Google service nobody has signed in (yet, or any more). */
+  static String notSignedIn(String service) {
+    return "Google is not signed in yet: open the service '"
+        + service
+        + "' in Settings › Services and press Sign in.";
+  }
+
   /** A client for the service, waiting between tries with {@code wait}; testBase for tests. */
   static GoogleClient client(
       NodeHost<?> host, String service, String testBase, GoogleClient.Sleeper wait)
@@ -65,7 +72,7 @@ final class Accounts {
       try {
         return host.accessToken(service);
       } catch (NeedsSigningIn e) {
-        throw e;
+        throw new NeedsSigningIn(e.service(), notSignedIn(service)); // our words, not the server's ids
       } catch (NodeError e) {
         throw new TokenUnavailable(e); // may pass by itself
       }
