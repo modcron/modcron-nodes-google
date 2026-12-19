@@ -96,8 +96,8 @@ class DownloadsTest {
               () -> d.read(new ByteArrayInputStream(new byte[6 << 20]), 6L << 20, 50L << 20, WAIT))
           .isInstanceOf(NodeError.class)
           .hasMessage(
-              "No working memory for another file now: this message's attachments already hold"
-                  + " 6.0 MB. Working memory is full: 2.0 MB of 16.0 MB free");
+              "No working memory for another attachment now: this message already holds 6.0 MB"
+                  + " of attachments. Working memory is full: 2.0 MB of 16.0 MB free");
     }
   }
 

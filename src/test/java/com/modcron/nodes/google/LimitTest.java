@@ -71,7 +71,7 @@ class LimitTest {
 
   @Test
   void aMailsThreeAttachmentsOfThirtyMegabytesOnA128MbHeapAreRefusedInWords() throws Exception {
-    run("gmail", "a", "words:No working memory for another file now", "30,30,30");
+    run("gmail", "a", "words:No working memory for another attachment now", "30,30,30");
   }
 
   static void run(String... args) throws Exception {

@@ -316,9 +316,9 @@ final class Downloads implements AutoCloseable {
    */
   private NodeError full(com.modcron.node.Overloaded noRoom) {
     return new NodeError(
-        "No working memory for another file now: this message's attachments already hold "
+        "No working memory for another attachment now: this message already holds "
             + size(attached)
-            + ". "
+            + " of attachments. "
             + noRoom.getMessage());
   }
 
