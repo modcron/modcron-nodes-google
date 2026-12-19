@@ -402,7 +402,9 @@ public class GmailIn extends PollingTrigger<GmailIn.Config> implements TriggerNo
     if (Boolean.TRUE.equals(host.config().downloadAttachments())) {
       // An attachment that can never be fetched is left out and listed; the mail is still sent. One that may pass (an outage) fails the poll, to be tried again.
       ArrayNode leftOut = Support.arr();
-      m = Gmail.addAttachments(g, id, raw, m, List.of(), leftOut);
+      try (Downloads into = new Downloads(host.memory(), host.simulating())) {
+        m = Gmail.addAttachments(g, id, raw, m, List.of(), leftOut, into);
+      }
       if (!leftOut.isEmpty()) {
         ObjectNode payload = ((ObjectNode) m.payload()).deepCopy();
         payload.set("attachmentsLeftOut", leftOut);

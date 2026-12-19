@@ -73,13 +73,39 @@ public final class GoogleClient {
     this.timeout = timeout;
   }
 
+  /** The time limit of one try; also how long a download waits for working memory. */
+  Duration timeout() {
+    return timeout;
+  }
+
   /** Sends the call and returns the answer, or throws {@link GoogleException} or NodeError. */
   public Reply send(Req req) throws NodeError {
+    return send(req, null);
+  }
+
+  /**
+   * How the body of a successful answer is read, when not as it is up to the call's limit: into
+   * working memory reserved for it first (see {@link Downloads}).
+   */
+  interface BodyReader {
+    /**
+     * Reads the body of {@code length} bytes (-1: not said), at most {@code max}.
+     *
+     * @throws NodeError in words if it is too large or cannot be read
+     */
+    byte[] read(java.io.InputStream in, long length, long max) throws IOException, NodeError;
+  }
+
+  /**
+   * As above, the body of a successful answer read by {@code reader} (an error answer as JSON is,
+   * up to {@link Req#DEFAULT_MAX}).
+   */
+  public Reply send(Req req, BodyReader reader) throws NodeError {
     boolean refreshed = false;
     boolean mayHaveHappened = false;
     int attempt = 0;
     while (true) {
-      Raw response = once(req);
+      Raw response = once(req, reader);
       int status = response.status();
       if (status >= 200 && status < 300) {
         return new Reply(status, response.headers(), response.body());
@@ -195,7 +221,7 @@ public final class GoogleClient {
   /** Added to the error of a POST or PATCH whose outcome is not known. */
   static final String MAYBE = "; it may or may not have been carried out";
 
-  private Raw once(Req req) throws NodeError {
+  private Raw once(Req req, BodyReader reader) throws NodeError {
     URI uri = uri(req);
     if (testBase == null) {
       checkAddress(uri.toString());
@@ -225,7 +251,7 @@ public final class GoogleClient {
           payload == null
               ? HttpRequest.BodyPublishers.noBody()
               : HttpRequest.BodyPublishers.ofByteArray(payload));
-      Raw raw = exchange(b.build(), req.maxBytes(), repeatable(req));
+      Raw raw = exchange(b.build(), req.maxBytes(), repeatable(req), reader);
       String location = raw.header("location");
       boolean redirect =
           raw.status() >= 301 && raw.status() <= 308 && raw.status() != 304 && raw.status() != 306;
@@ -248,13 +274,22 @@ public final class GoogleClient {
     }
   }
 
-  private Raw exchange(HttpRequest request, long max, boolean repeatable) throws NodeError {
+  private Raw exchange(HttpRequest request, long max, boolean repeatable, BodyReader reader)
+      throws NodeError {
     // No call is repeated after a timeout or a lost connection; for a POST or PATCH say so.
     String maybe = repeatable ? "" : MAYBE;
     try {
       // the time limit bounds the answer's start; the body only has an idle limit
       HttpResponse<java.io.InputStream> r = BodyTime.send(http, request, timeout);
       try (java.io.InputStream in = BodyTime.idle(r.body(), timeout)) {
+        if (reader != null && r.statusCode() >= 200 && r.statusCode() < 300) {
+          // read into working memory reserved for it first
+          long length = r.headers().firstValueAsLong("content-length").orElse(-1);
+          return new Raw(r.statusCode(), r.headers().map(), reader.read(in, length, max));
+        }
+        if (reader != null) {
+          max = Req.DEFAULT_MAX; // an error answer or a redirect, never the file: as JSON is
+        }
         byte[] body = in.readNBytes((int) Math.min(Integer.MAX_VALUE - 8, max + 1));
         if (body.length > max) {
           throw new NodeError("The answer is larger than " + (max / (1024 * 1024)) + " MB");
@@ -268,6 +303,8 @@ public final class GoogleClient {
           "Google stopped sending the answer: " + e.getMessage() + maybe, e);
     } catch (java.net.http.HttpTimeoutException e) {
       throw new NodeError(TOO_SLOW + timeout.toSeconds() + " s" + maybe, e);
+    } catch (Downloads.TooLarge e) {
+      throw new NodeError(e.getMessage() + maybe, e);
     } catch (IOException e) {
       throw new NodeError(CALL_FAILED + maybe + ": " + Why.of(e), e);
     } catch (InterruptedException e) {

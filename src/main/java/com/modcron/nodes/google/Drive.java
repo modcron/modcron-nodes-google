@@ -267,7 +267,12 @@ public class Drive implements ProcessNode<Drive.Config> {
         switch (op) {
           case "list" -> list(g, c, in);
           case "get" -> Support.put(in, c.resultPath(), g.json(file(c, in)));
-          case "download" -> download(g, c, in);
+          case "download" -> {
+            // The file is read into working memory reserved for it first, and attached from there.
+            try (Downloads into = new Downloads(host.memory(), host.simulating())) {
+              yield download(g, c, in, into);
+            }
+          }
           case "upload" -> upload(g, c, in);
           case "create-folder" -> createFolder(g, c, in);
           case "move" -> move(g, c, in);
@@ -330,7 +335,8 @@ public class Drive implements ProcessNode<Drive.Config> {
           Map.entry("html", "text/html"),
           Map.entry("png", "image/png"));
 
-  private Message download(GoogleClient g, Config c, Message in) throws NodeError {
+  private Message download(GoogleClient g, Config c, Message in, Downloads into)
+      throws NodeError {
     JsonNode meta = g.json(file(c, in));
     String id = meta.path("id").asString();
     String name = meta.path("name").asString(id);
@@ -360,16 +366,18 @@ public class Drive implements ProcessNode<Drive.Config> {
           g.send(
               Req.get(API + "/files/" + enc(id) + "/export")
                   .param("mimeType", type)
-                  .allowBytes(Req.DOWNLOAD_MAX));
+                  .allowBytes(Req.DOWNLOAD_MAX),
+              into.reader(g.timeout()));
     } else {
       content =
           g.send(
               withDrives(Req.get(API + "/files/" + enc(id)))
                   .param("alt", "media")
-                  .allowBytes(Req.DOWNLOAD_MAX));
+                  .allowBytes(Req.DOWNLOAD_MAX),
+              into.reader(g.timeout()));
     }
     Message out = Support.put(in, c.resultPath(), meta);
-    return out.withAttachment(unique(out, name), type, content.body());
+    return into.attach(out, unique(out, name), type, content.body());
   }
 
   private static String unique(Message m, String name) {
