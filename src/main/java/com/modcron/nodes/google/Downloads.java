@@ -279,6 +279,8 @@ final class Downloads implements AutoCloseable {
       }
     }
     attached += bytes.length;
+    // lease.attachment took the bytes' room; this gives back what is left (nothing, as a rule),
+    // and on a host without a server the whole of it
     giveBack();
     return out;
   }

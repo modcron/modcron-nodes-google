@@ -175,4 +175,65 @@ class DownloadsTest {
           .hasMessage("The answer is larger than 1,000 bytes");
     }
   }
+
+  /** Working memory that gives everything and notes the most it held at once. */
+  static final class Counting implements NodeMemory {
+    long held;
+    long peak;
+
+    @Override
+    public MemoryLease reserve(long bytes) {
+      add(bytes);
+      long[] mine = {bytes};
+      return new MemoryLease() {
+        @Override
+        public long bytes() {
+          return mine[0];
+        }
+
+        @Override
+        public void grow(long more) {
+          mine[0] += more;
+          add(more);
+        }
+
+        @Override
+        public com.modcron.node.Attachment attachment(String name, String type, byte[] b) {
+          throw new UnsupportedOperationException("no server");
+        }
+
+        @Override
+        public void close() {
+          held -= mine[0];
+          mine[0] = 0;
+        }
+      };
+    }
+
+    @Override
+    public MemoryLease reserve(long bytes, Duration wait) {
+      return reserve(bytes);
+    }
+
+    void add(long bytes) {
+      held += bytes;
+      peak = Math.max(peak, held);
+    }
+  }
+
+  /**
+   * A file of unknown length is read in steps and joined: for the moment of the join the steps and
+   * the joined array are both held, so twice its length is counted, and all of it is given back
+   * when the read ends.
+   */
+  @Test
+  void aFileOfUnknownLengthCountsTwiceItsLengthForTheJoin() throws Exception {
+    int n = Downloads.STEP * 3 + 5;
+    Counting memory = new Counting();
+    try (Downloads d = new Downloads(memory, false)) {
+      assertThat(d.read(new ByteArrayInputStream(new byte[n]), -1, 10L << 20, WAIT)).hasSize(n);
+      assertThat(memory.peak).isGreaterThanOrEqualTo(2L * n);
+    }
+    assertThat(memory.held).isZero();
+  }
 }
