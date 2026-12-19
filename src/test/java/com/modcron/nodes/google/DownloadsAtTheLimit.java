@@ -36,7 +36,7 @@ import tools.jackson.databind.JsonNode;
  *   <li>{@code drive}: Google Drive's download of a file of each size in {@code mib} (only the
  *       first is used; by default the 50 MB a download may be);
  *   <li>{@code gmail}: Gmail's attachments of a mail with one attachment of each size in {@code
- *       mib}, each given by Gmail as base64url text in a JSON answer (37 MiB decoded is just under
+ *       mib}, each given by Gmail as base64url text in a JSON answer (37 MB decoded is just under
  *       the 50 MB answer).
  * </ul>
  *

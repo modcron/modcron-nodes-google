@@ -10,7 +10,7 @@ import org.junit.jupiter.api.Test;
  * The limit test: on the smallest server (a 128 MB heap, working memory as a server sizes it), the
  * files Google nodes put on the message as attachments: Google Drive's download of a file of the 50
  * MB a download may be, and Gmail's attachments given as base64url text in an answer just under
- * the same 50 MB (37 MiB decoded), alone and two at once, end in the files or in words, never an
+ * the same 50 MB (37 MB decoded), alone and two at once, end in the files or in words, never an
  * exit; smaller ones are delivered whole; a mail's attachments are bounded by working memory:
  * three of 30 MB are the message on a 1 GB heap and a refusal in words at 128 MB. Each runs in a JVM of its own ({@link DownloadsAtTheLimit}), on the
  * image's collector for that heap.
