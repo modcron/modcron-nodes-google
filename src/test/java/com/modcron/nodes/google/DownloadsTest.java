@@ -236,4 +236,32 @@ class DownloadsTest {
     }
     assertThat(memory.held).isZero();
   }
+
+  /**
+   * A Gmail attachment of unknown decoded size gets room for three quarters of its answer; what it
+   * decodes to is less, and the shorter copy is counted beside the first array.
+   */
+  @Test
+  void aGmailAttachmentOfUnknownSizeCountsItsShorterCopy() throws Exception {
+    byte[] sent = new byte[300_000];
+    String json = "{\"data\":\"" + java.util.Base64.getUrlEncoder().encodeToString(sent) + "\",\"x\":\""
+        + "y".repeat(100_000) + "\"}";
+    Counting memory = new Counting();
+    try (Downloads d = new Downloads(memory, false)) {
+      long room = (long) json.length() / 4 * 3 + 3;
+      assertThat(d.readBase64(answer(json), json.length(), 10L << 20, "data", 0, WAIT)).hasSize(sent.length);
+      assertThat(memory.peak).isGreaterThanOrEqualTo(room + sent.length);
+    }
+    assertThat(memory.held).isZero();
+  }
+
+  /** An inline attachment already in the heap is counted before it is put on the message. */
+  @Test
+  void anInlineAttachmentIsCountedBeforeItIsAttached() throws Exception {
+    Counting memory = new Counting();
+    try (Downloads d = new Downloads(memory, false)) {
+      d.attachHeld(TestMessage.of("{}"), "a.txt", "text/plain", new byte[200_000], WAIT);
+      assertThat(memory.peak).isGreaterThanOrEqualTo(200_000);
+    }
+  }
 }
