@@ -190,10 +190,6 @@ class GmailInTest {
   }
 
   /**
-   * A flow that is backed up refuses the mail: the poll says so in the log and the alarm, the place
-   * stays, and the next poll after the flow takes messages again sends it once and clears the alarm.
-   */
-  /**
    * A refusal that comes after the stop (the engine ends a wait for room at a stop with one) is not
    * a busy flow: no alarm, no line, nothing sent, and the next start carries on from the same place.
    */
@@ -216,6 +212,10 @@ class GmailInTest {
     assertThat(ids(h)).containsExactly("m1");
   }
 
+  /**
+   * A flow that is backed up refuses the mail: the poll says so in the log and the alarm, the place
+   * stays, and the next poll after the flow takes messages again sends it once and clears the alarm.
+   */
   @Test
   void aBackedUpFlowRaisesTheAlarmAndLosesNoMail() throws Exception {
     var h = host(config("INBOX", null, "from-now", false));

@@ -264,7 +264,7 @@ abstract class PollingTrigger<C extends Record> implements TriggerNode<C>, Trigg
   }
 
   /**
-   * Thrown by {@link RoundToken} when the current token, asked for after a 401 or 403 part-way
+   * Thrown by {@code RoundToken} when the current token, asked for after a 401 or 403 part-way
    * through a poll, belongs to another account: the poll ends there, saving nothing more.
    */
   static final class AccountChangedInRound extends NodeError {
