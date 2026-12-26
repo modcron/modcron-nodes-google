@@ -352,7 +352,7 @@ public class Calendar implements ProcessNode<Calendar.Config> {
       if (!endText.isEmpty()) {
         e = TimeSpec.parse(endText, now, zone, "End");
       } else if (creating) {
-        e = defaultEnd(s, zone);
+        e = defaultEnd(s);
       } else {
         e = null;
       }
@@ -384,7 +384,7 @@ public class Calendar implements ProcessNode<Calendar.Config> {
     return b;
   }
 
-  private static TimeSpec.Value defaultEnd(TimeSpec.Value s, ZoneId zone) {
+  private static TimeSpec.Value defaultEnd(TimeSpec.Value s) {
     if (s.allDay()) {
       return new TimeSpec.Value(
           true, java.time.LocalDate.parse(s.text()).plusDays(1).toString(), false);

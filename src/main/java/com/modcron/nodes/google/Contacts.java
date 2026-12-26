@@ -184,7 +184,7 @@ public class Contacts implements ProcessNode<Contacts.Config> {
     GoogleClient g = clients.client(host, c.service());
     JsonNode result =
         switch (op) {
-          case "list" -> list(g, c, in);
+          case "list" -> list(g, c);
           case "search" -> search(g, c, in);
           case "get" -> g.json(Req.get(API + "/" + name(c, in)).param("personFields", fields(c)));
           case "create" -> create(g, c, in);
@@ -208,7 +208,7 @@ public class Contacts implements ProcessNode<Contacts.Config> {
     return n;
   }
 
-  private JsonNode list(GoogleClient g, Config c, Message in) throws NodeError {
+  private JsonNode list(GoogleClient g, Config c) throws NodeError {
     int limit = c.limit() == null ? 100 : Math.max(0, c.limit());
     Req req =
         Req.get(API + "/people/me/connections")
