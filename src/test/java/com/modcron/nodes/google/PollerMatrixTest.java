@@ -161,6 +161,7 @@ class PollerMatrixTest {
       Case c,
       NodeReport during,
       boolean alarmDuring,
+      String pluginAlarmDuring,
       int emittedDuring,
       NodeReport after,
       boolean alarmAfter,
@@ -314,10 +315,16 @@ class PollerMatrixTest {
           h.disable();
         }
         boolean alarmDuring = false;
+        String pluginAlarmDuring = null;
         for (int i = 0; i < 7; i++) {
           h.advance(ADVANCE);
           settle(h);
           alarmDuring |= h.alarm() != null;
+          // At each poll: the engine's alarm at a crash would hide one the plugin raised before.
+          String raised = CrashAlarm.raisedByPlugin(h);
+          if (raised != null) {
+            pluginAlarmDuring = raised;
+          }
         }
         NodeReport during = h.report();
         int emittedDuring = h.received("out").size();
@@ -352,7 +359,15 @@ class PollerMatrixTest {
                 .map(t -> t.length() > 400 ? t.substring(0, 400) : t)
                 .toList();
         return new Outcome(
-            c, during, alarmDuring, emittedDuring, after, h.alarm() != null, out, lines);
+            c,
+            during,
+            alarmDuring,
+            pluginAlarmDuring,
+            emittedDuring,
+            after,
+            h.alarm() != null,
+            out,
+            lines);
       }
     } finally {
       FAKES.remove(svc);
@@ -501,7 +516,7 @@ class PollerMatrixTest {
       }
       case STUCK -> {
         assertThat(d.crashes()).as(what).isEqualTo(1);
-        assertThat(o.alarmDuring()).as(what).isFalse();
+        assertThat(o.pluginAlarmDuring()).as(what).isNull();
         assertThat(o.emittedDuring()).as(what).isZero();
         assertThat(a.status()).as(what).isEqualTo(NodeStatus.ENABLED);
         assertThat(o.emitted()).as(what).containsExactly("new1");
@@ -510,7 +525,7 @@ class PollerMatrixTest {
       case SIGN_IN -> {
         // The alarm at once; failed on the 5th poll in a row (one crash), restarted by the engine;
         // it recovers when the sign-in comes through, and the alarm ends.
-        assertThat(o.alarmDuring()).as(what).isTrue();
+        assertThat(o.pluginAlarmDuring()).as(what).isNotNull();
         assertThat(d.crashes()).as(what).isEqualTo(1);
         assertThat(o.emittedDuring()).as(what).isZero();
         assertThat(o.lines())
