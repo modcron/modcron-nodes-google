@@ -24,7 +24,7 @@
     <modcron.version>0.3.0-SNAPSHOT</modcron.version>
     <!-- The Node API this plugin compiles against: its own version, set in its own repository. -->
     <modcron.node-api.version>0.7.0</modcron.node-api.version>
-    <jackson.version>3.3.0</jackson.version>
+    <jackson.version>3.3.1</jackson.version>
     <pmd.version>7.30.0</pmd.version>
   </properties>
 
