@@ -12,10 +12,12 @@ import com.modcron.node.FieldKind;
 import com.modcron.node.Message;
 import com.modcron.node.NodeError;
 import com.modcron.node.NodeType;
+import com.modcron.node.Overloaded;
 import com.modcron.node.Problem;
 import com.modcron.node.TriggerDisabled;
 import com.modcron.node.TriggerHost;
 import com.modcron.node.TriggerNode;
+import java.lang.reflect.Method;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -52,9 +54,10 @@ import tools.jackson.databind.node.ObjectNode;
             + " If the account's email address is renamed, the trigger starts afresh once and says"
             + " so."
             + " The place is saved after each mail, so a failed poll sends nothing twice. A mail"
-            + " is skipped only when it can never be sent (it is over the 10 MB answer limit, it"
-            + " cannot be read as a mail, or Gmail refuses its id); the skip raises the node's"
-            + " alarm, naming the mail, until the next poll that works, with a warn line. A mail"
+            + " is skipped only when it can never be sent (it is over the 10 MB answer limit, the"
+            + " server says it can never pass it on, it cannot be read as a mail, or Gmail refuses its"
+            + " id); the skip raises the node's alarm, naming the mail by its Gmail id (and its"
+            + " subject if it was too large), until the next poll that works, with a warn line. A mail"
             + " deleted before it could be fetched is passed over with a warn line only. With"
             + " 'Download attachments', an attachment that cannot be fetched (too large, gone,"
             + " unreadable) is left out, the mail is sent without it and the payload lists it in"
@@ -392,6 +395,10 @@ public class GmailIn extends PollingTrigger<GmailIn.Config> implements TriggerNo
         host.log().warn("Mail " + id + " was deleted before it could be fetched; it is not sent");
         return;
       }
+      if (tooLarge(e)) {
+        skipTooLarge(host, id, subject(g, id), e);
+        return;
+      }
       String why = skipReason(e);
       if (why == null) {
         throw e;
@@ -426,8 +433,76 @@ public class GmailIn extends PollingTrigger<GmailIn.Config> implements TriggerNo
                     + leftOut);
       }
     }
-    host.emit("out", m);
+    try {
+      host.emit("out", m);
+    } catch (Overloaded e) {
+      if (!never(e)) {
+        throw e;
+      }
+      skipTooLarge(host, id, m.payload().path("subject").asString(""), e);
+      return;
+    }
     remember(ctx, id);
+  }
+
+  private static boolean tooLarge(Throwable e) {
+    return e instanceof NodeError
+        && e.getMessage() != null
+        && e.getMessage().startsWith("The answer is larger than");
+  }
+
+  /** {@code Overloaded.never()}, or null on a server that does not have it yet. */
+  private static final Method NEVER = neverMethod();
+
+  private static Method neverMethod() {
+    try {
+      return Overloaded.class.getMethod("never");
+    } catch (NoSuchMethodException older) {
+      return null;
+    }
+  }
+
+  /** Whether the server says that it can never take the message; false if it cannot say. */
+  static boolean never(Overloaded e) {
+    try {
+      return NEVER != null && (Boolean) NEVER.invoke(e);
+    } catch (ReflectiveOperationException impossible) {
+      return false;
+    }
+  }
+
+  /**
+   * Skips a mail that is too large to read, or for the server ever to pass on (kept, it would hold
+   * up every later mail), naming it so a person can find it in Gmail.
+   */
+  private void skipTooLarge(TriggerHost<Config> host, String id, String subject, Throwable e) {
+    // The subject is the sender's text: one line of it, and short, as Modcron cuts a long alarm.
+    String s = subject.replaceAll("[\\p{Cntrl}\\p{Cf}\\s]+", " ").strip();
+    if (s.codePointCount(0, s.length()) > 50) {
+      s = s.substring(0, s.offsetByCodePoints(0, 50)) + "…";
+    }
+    skipped(
+        host,
+        "Skipped mail "
+            + id
+            + (s.isEmpty() ? "" : " \"" + s + "\"")
+            + ": it is not sent, as it is too large ("
+            + Why.inBrackets(e)
+            + ")");
+  }
+
+  /** The subject of a mail too large to read, or "" if it cannot be had: the skip does not wait. */
+  private static String subject(GoogleClient g, String id) {
+    try {
+      JsonNode mail =
+          g.json(
+              Req.get(Gmail.API + "/messages/" + enc(id))
+                  .param("format", "metadata")
+                  .param("metadataHeaders", "Subject"));
+      return GmailParse.parse(mail).path("subject").asString("");
+    } catch (NodeError | RuntimeException e) {
+      return "";
+    }
   }
 
   /**
@@ -444,9 +519,8 @@ public class GmailIn extends PollingTrigger<GmailIn.Config> implements TriggerNo
         default -> null;
       };
     }
-    String m = e.getMessage() == null ? "" : e.getMessage();
-    if (e instanceof NodeError && m.startsWith("The answer is larger than")) {
-      return "it is larger than Google's answer limit";
+    if (tooLarge(e)) {
+      return "it is too large";
     }
     // GmailParse failing on an answer that is JSON: it is not a mail that can be read.
     return e instanceof RuntimeException ? "it cannot be read as a mail" : null;

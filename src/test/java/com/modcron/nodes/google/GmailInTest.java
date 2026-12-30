@@ -423,15 +423,65 @@ class GmailInTest {
     String next = mail.add("anna@x.com", "invoice", "hello", "INBOX");
     node.tick(h);
     assertThat(ids(h)).containsExactly(before, next);
-    assertThat(h.logLines)
-        .anyMatch(l -> l.startsWith("warn: Skipped mail " + big) && l.contains("answer limit"));
-    assertThat(h.alarm).startsWith("Skipped mail " + big + ": it is larger than");
+    String skipped =
+        "Skipped mail "
+            + big
+            + " \"nightly report\": it is not sent, as it is too large (The answer is larger than"
+            + " 10 MB)";
+    assertThat(h.logLines).contains("warn: " + skipped);
+    assertThat(h.alarm).isEqualTo(skipped);
     assertThat(h.context(Context.Level.NODE).get(GmailIn.CURSOR).get("historyId").asString())
         .isEqualTo(String.valueOf(mail.historyId));
     assertThat(fake.seen("GET", FakeGmail.P + "/messages/" + before)).hasSize(1);
     node.tick(h); // the next poll that works clears the alarm
     assertThat(h.alarm).isNull();
     assertThat(ids(h)).containsExactly(before, next);
+  }
+
+  /** A refusal as a server gives it that can say "never"; no override on an older one. */
+  static final class Refused extends com.modcron.node.Overloaded {
+    private static final long serialVersionUID = 1L;
+    private final boolean never;
+
+    Refused(boolean never) {
+      super("There is no room");
+      this.never = never;
+    }
+
+    public boolean never() {
+      return never;
+    }
+  }
+
+  /** Read, but the flow can never take it: kept, it would hold up every later mail. */
+  @Test
+  void aMailTheServerCanNeverPassOnIsSkippedAndNamedAndOneRefusedForNowIsKept() throws Exception {
+    boolean[] never = {false};
+    var h =
+        new TestHost<>(config("INBOX", null, "from-now", false)) {
+          @Override
+          public void emit(String output, com.modcron.node.Message message) {
+            if (message.payload().path("subject").asString("").startsWith("huge")) {
+              throw new Refused(never[0]);
+            }
+            super.emit(output, message);
+          }
+        };
+    node.tick(h);
+    String huge = mail.add("a@x.com", "huge " + "y".repeat(80), "t", "INBOX");
+    String next = mail.add("a@x.com", "next", "t", "INBOX");
+    node.tick(h);
+    assertThat(h.emitted).isEmpty();
+    assertThat(h.alarm).startsWith("Polling Google was refused room");
+    never[0] = true;
+    node.tick(h);
+    if (GmailIn.never(new Refused(true))) {
+      assertThat(ids(h)).containsExactly(next);
+      assertThat(h.alarm)
+          .startsWith("Skipped mail " + huge + " \"huge " + "y".repeat(45) + "…\": it is not sent");
+    } else { // a server before Node API 0.21 cannot say "never": the mail is kept
+      assertThat(h.emitted).isEmpty();
+    }
   }
 
   /** A Gmail 500 on messages.get used to skip mails one by one. */

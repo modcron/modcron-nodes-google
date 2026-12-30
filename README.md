@@ -89,9 +89,9 @@ restart of the trigger while the context is still full forgets that memory, and 
 once). Free room in the context or raise `modcron.context.memory` to end it.
 
 Every poll that works clears the alarm. Gmail In skips a mail only when it can never be sent: Gmail refuses its id
-(400), it is over the 10 MB answer limit, or it cannot be read as a mail. (A mail deleted before it could be fetched,
+(400), it is over the 10 MB answer limit, the server says it can never pass it on, or it cannot be read as a mail. (A mail deleted before it could be fetched,
 404 or 410, is passed over with a warn line only: nothing is lost.) A skip raises the
-node's alarm naming the mail ("Skipped mail <id>: ...") until the next poll that works, with a warn line; the mail is
+node's alarm naming the mail ("Skipped mail <id>: ...", with its subject if it was too large, so you can find it in Gmail) until the next poll that works, with a warn line; the mail is
 not sent on `out`.
 
 Triggered by hand, a poll runs at once, also during an

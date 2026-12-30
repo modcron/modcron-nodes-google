@@ -186,6 +186,11 @@ class FakeGmail {
   Answer get(FakeGoogle.Seen s) {
     String id = s.path().substring(s.path().lastIndexOf('/') + 1);
     ObjectNode m = messages.get(id);
+    if (m != null && "metadata".equals(s.q("format"))) { // the headers, no body
+      ObjectNode some = m.deepCopy();
+      some.putObject("payload").set("headers", m.path("payload").path("headers"));
+      return Answer.ok(some.toString());
+    }
     return m == null
         ? Answer.error(404, "NOT_FOUND", "Requested entity was not found.")
         : Answer.ok(m.toString());
