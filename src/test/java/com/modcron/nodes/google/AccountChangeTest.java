@@ -532,36 +532,47 @@ class AccountChangeTest {
     assertThat(w.host().emitted).isEmpty();
   }
 
-  /** The token is renewed part-way through a poll, and from then on every call is refused. */
-  @Test
-  void aNewTokenPartWayWhoseCallsAreAllRefusedKeepsThePlace() throws Exception {
-    var h = host("from-now");
-    node.tick(h);
-    JsonNode place = cursor(h).deepCopy();
-    mail.add("a@x.com", "one", "t", "INBOX");
-    boolean[] over = {false};
-    fake.on(
-        "GET",
-        HISTORY,
+  /**
+   * The usual way into such a trouble: the poll's own call is refused, so a current token is asked
+   * for, and it is another one by then. Its account cannot be read either.
+   */
+  @org.junit.jupiter.params.ParameterizedTest(name = "{0}, {1}")
+  @org.junit.jupiter.params.provider.CsvSource({
+    "gmail, 403", "calendar, 403", "drive, 403", "gmail, 401", "calendar, 401", "drive, 401"
+  })
+  void aNewTokenPartWayThroughAPollWhoseCallsAreAllRefusedKeepsThePlace(
+      String which, int first) throws Exception {
+    var w = watched(which);
+    w.host().recordFailures = true;
+    w.tick();
+    JsonNode place = w.place();
+    w.change().run();
+    fake.before =
         s -> {
-          if (over[0]) {
-            return mail.history(s);
+          boolean pollsOwn = carriesAPlace(s) && fake.refuseNext == 0;
+          fake.refuseWith = pollsOwn ? first : 403;
+          if (pollsOwn) {
+            fake.token = "test-token-2";
+            fake.refuseNext = Integer.MAX_VALUE;
           }
-          fake.token = "test-token-2";
-          fake.refuseNext = Integer.MAX_VALUE;
-          return FakeGoogle.Answer.error(401, "UNAUTHENTICATED", "Expired");
-        });
-    node.tick(h);
-    assertThat(h.alarm).startsWith("Google refused access");
-    assertThat(cursor(h)).isEqualTo(place);
-    assertThat(fake.refused).noneMatch(AccountChangeTest::carriesAPlace);
-    over[0] = true;
+        };
+    for (int i = 0; i < 3; i++) {
+      w.tick();
+      assertThat(w.place()).isEqualTo(place);
+      assertThat(account(w.host())).isEqualTo("account-a");
+      assertThat(w.host().alarm).startsWith("Google refused access");
+      w.host().advance(PollingTrigger.MAX_OPERATOR_WAIT);
+    }
+    assertThat(fake.refused)
+        .filteredOn(s -> "Bearer test-token-2".equals(bearer(s)))
+        .isNotEmpty()
+        .noneMatch(AccountChangeTest::carriesAPlace);
+    fake.before = s -> {};
     fake.refuseNext = 0;
-    h.advance(PollingTrigger.MAX_OPERATOR_WAIT);
-    node.tick(h);
-    assertThat(ids(h)).containsExactly("m1");
-    assertThat(account(h)).isEqualTo("account-a");
-    assertThat(h.alarm).isNull();
+    w.tick();
+    assertThat(ids(w.host())).containsExactly("m1");
+    assertThat(w.host().alarm).isNull();
+    assertThat(w.host().logLines).noneMatch(l -> l.contains("different account"));
   }
 
   /** The refusal ends between the account read and the call after it: the account is read again. */

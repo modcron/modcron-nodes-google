@@ -38,8 +38,8 @@ stopped: the saved place is in node context, which a disable keeps, so
 nothing is missed or sent twice. If it is disabled part-way through a poll, what was not yet sent is found again after
 the enable (the saved place did not move).
 
-**The saved place belongs to one account.** Beside it the node context keeps which account the service is signed in
-as (`google.account`), read with a call each trigger already makes, with the scopes it already needs (no scope is added):
+**The saved place belongs to one account.** Beside it the node context keeps which account the service is signed in as
+(`google.account`), read with a call each trigger already makes, with the scopes it already needs (no scope is added):
 Gmail In, the profile's `emailAddress` (`users/me/profile`); Calendar In, the id of the primary calendar
 (`calendars/primary`, which is the account's address); Drive In, Drive's `about.user.permissionId`. It is read once per
 access token (so about once an hour, when the server renews the token, and at once after a new sign-in), before each
@@ -51,20 +51,21 @@ trigger starts afresh as on its first run: with *First run* `from-now` what happ
 `existing` the new account's mail or upcoming events are sent again; Drive In always starts from now. It says so once:
 one info line in the node log and the node's alarm, until the next poll that works, naming both ("The service 'x' is now
 signed in as a different account (… → …): starting afresh"). A place saved before this check (no account beside it)
-adopts the account seen at its first check, quietly, and is kept: an upgrade loses and repeats nothing. A read that fails
-is a failed poll like any other (Google cannot be reached, or the service may need signing in again) and the saved place
-is not used. If Google refuses the read itself (403 or 404, for example with narrower scopes such as `calendar.events`),
-the account cannot be read: the check is off for that token, the place is used as before, and the node log says so once
-(info). If an account had been recorded and the new token's cannot be read (for example Calendar In on another
-calendar, signed in as an account with no primary calendar), it may be another account: the place is dropped once,
-with the info line and the alarm as for a switch ("… → an account that cannot be read"), and the check is off after
-that. It is dropped only if Google takes another call with that token, one that does not use the place. If Google
-refuses that call too, it refuses more than the account: the poll fails, and the place stays. Gmail and Calendar give an address, which can change (a renamed account): the trigger then starts afresh once.
+adopts the account seen at its first check, quietly, and is kept: an upgrade loses and repeats nothing. A read that
+fails is a failed poll like any other (Google cannot be reached, or the service may need signing in again) and the saved
+place is not used. If Google refuses the read itself (403 or 404, for example with narrower scopes such as
+`calendar.events`), the account cannot be read: the check is off for that token, the place is used as before, and the
+node log says so once (info). If an account had been recorded and the new token's cannot be read (for example Calendar
+In on another calendar, signed in as an account with no primary calendar), it may be another account: the place is
+dropped once, with the info line and the alarm as for a switch ("… → an account that cannot be read"), and the check is
+off after that. It is dropped only if Google takes another call with that token, one that does not use the place. If
+Google refuses that call too, it refuses more than the account: the poll fails, and the place stays. Gmail and Calendar
+give an address, which can change (a renamed account): the trigger then starts afresh once.
 
-Only a refused sign-in ends a trigger's polling. After any other failed poll it keeps its saved place, so that
-what came in meanwhile is sent when a poll works again, keeps the node's alarm raised and tries again for ever, after 2, 4, 8 ... seconds up to a longest wait, skipping the scheduled polls
-in between (an interval longer than the wait wins). It goes on by itself once the trouble is over. Every try has a warn
-line.
+Only a refused sign-in ends a trigger's polling. After any other failed poll it keeps its saved place, so that what came
+in meanwhile is sent when a poll works again, keeps the node's alarm raised and tries again for ever, after 2, 4, 8 ...
+seconds up to a longest wait, skipping the scheduled polls in between (an interval longer than the wait wins). It goes
+on by itself once the trouble is over. Every try has a warn line.
 
 | What happened | Longest wait | The alarm |
 |---|---|---|

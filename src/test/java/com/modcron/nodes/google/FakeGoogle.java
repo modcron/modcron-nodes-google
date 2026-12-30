@@ -104,6 +104,9 @@ class FakeGoogle implements AutoCloseable {
 
   volatile int refuseWith = 403;
 
+  /** Told of each call before it is answered. */
+  volatile java.util.function.Consumer<Seen> before = s -> {};
+
   /** The calls refused so; they are not in {@link #seen}. */
   final List<Seen> refused = new CopyOnWriteArrayList<>();
 
@@ -147,6 +150,7 @@ class FakeGoogle implements AutoCloseable {
                   body,
                   ex.getRequestURI().getRawPath());
           Answer a = null;
+          before.accept(s);
           if (refuseNext > 0) {
             refuseNext--;
             refused.add(s);
