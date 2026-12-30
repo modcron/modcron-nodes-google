@@ -4,7 +4,6 @@ package com.modcron.nodes.google;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.sun.net.httpserver.HttpServer;
-import java.lang.management.ManagementFactory;
 import java.net.InetSocketAddress;
 import java.util.ArrayList;
 import java.util.List;
@@ -38,8 +37,7 @@ class HttpThreadsTest {
           TestHttp.google(
               () -> "t", "http://127.0.0.1:" + server.getAddress().getPort(), 0, ms -> {});
       client.json(Req.get("https://x.googleapis.com/warm-up"));
-      var threads = ManagementFactory.getThreadMXBean();
-      int before = threads.getThreadCount();
+      int before = platformThreads();
       AtomicInteger peak = new AtomicInteger(before);
       AtomicInteger ok = new AtomicInteger();
       List<Thread> callers = new ArrayList<>();
@@ -53,7 +51,7 @@ class HttpThreadsTest {
                   } catch (Exception e) {
                     // counted by ok
                   }
-                  peak.accumulateAndGet(threads.getThreadCount(), Math::max);
+                  peak.accumulateAndGet(platformThreads(), Math::max);
                 }));
       }
       for (Thread t : callers) {
@@ -65,5 +63,16 @@ class HttpThreadsTest {
     } finally {
       server.stop(0);
     }
+  }
+
+  /**
+   * The live platform threads, without the carriers of virtual threads: there are as many of those
+   * as the host has processors, whatever the client does.
+   */
+  private static int platformThreads() {
+    return (int)
+        Thread.getAllStackTraces().keySet().stream()
+            .filter(t -> !t.getClass().getName().endsWith("CarrierThread"))
+            .count();
   }
 }
