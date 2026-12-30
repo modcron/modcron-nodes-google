@@ -286,7 +286,7 @@ class CalendarInTest {
     node.tick(h);
     node.tick(h);
     assertThat(summaries(h)).containsExactly("a:created");
-    assertThat(h.alarm).startsWith("The server is busy (");
+    assertThat(h.alarm).startsWith("Polling Google was refused room");
     h.backUpAfter(0, null);
     node.tick(h);
     assertThat(summaries(h)).containsExactly("a:created", "b:created");
@@ -305,7 +305,7 @@ class CalendarInTest {
     node.tick(h);
     node.tick(h);
     assertThat(h.emitted).hasSize(1);
-    assertThat(h.alarm).startsWith("The server is busy (");
+    assertThat(h.alarm).startsWith("Polling Google was refused room");
     h.backUpAfter(0, null);
     node.tick(h);
     assertThat(h.emitted).hasSize(2);

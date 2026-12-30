@@ -205,7 +205,7 @@ class GmailInTest {
     node.tick(h);
     Thread.interrupted(); // the tick ran on this thread
     assertThat(h.alarm).isNull();
-    assertThat(h.logLines).noneMatch(l -> l.contains("The server is busy"));
+    assertThat(h.logLines).noneMatch(l -> l.contains("Polling Google was refused room"));
     assertThat(h.emitted).isEmpty();
     h.backedUp = null;
     h.beforeRefusal = null;
@@ -223,14 +223,14 @@ class GmailInTest {
     var h = host(config("INBOX", null, "from-now", false));
     node.tick(h);
     mail.add("a@x.com", "one", "t", "INBOX");
-    String why = "the inbox of Output out is closed for want of memory";
-    h.backedUp = why;
+    String why = "The inbox of Output out is closed for want of memory";
+    h.backedUp = why + "."; // no full stop before the bracket
     node.tick(h);
     node.tick(h);
     String text =
-        "The server is busy ("
+        "Polling Google was refused room, so it keeps its place and tries again at the next poll ("
             + why
-            + "): the trigger's place stays where it was, and the next poll tries again";
+            + ")";
     assertThat(h.alarm).isEqualTo(text);
     assertThat(h.logLines).filteredOn(l -> l.equals("warn: " + text)).hasSize(2);
     assertThat(h.emitted).isEmpty();
@@ -251,8 +251,8 @@ class GmailInTest {
     h.backedUp = "the inbox of Output out is closed for want of memory";
     assertThatThrownBy(() -> node.trigger(h, null))
         .isInstanceOf(com.modcron.node.NodeError.class)
-        .hasMessage("The server is busy: the inbox of Output out is closed for want of memory");
-    assertThat(h.alarm).startsWith("The server is busy (the inbox of Output out");
+        .hasMessage("The server has no room for this now: the inbox of Output out is closed for want of memory");
+    assertThat(h.alarm).startsWith("Polling Google was refused room").contains("the inbox of Output out");
     h.backedUp = null;
     node.tick(h);
     assertThat(ids(h)).containsExactly("m1");

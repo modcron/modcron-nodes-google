@@ -152,7 +152,7 @@ class DriveInTest {
     node.tick(h);
     node.tick(h);
     assertThat(got(h)).containsExactly("a:created");
-    assertThat(h.alarm).startsWith("The server is busy (");
+    assertThat(h.alarm).startsWith("Polling Google was refused room");
     h.backUpAfter(0, null);
     node.tick(h);
     assertThat(got(h)).containsExactly("a:created", "b:updated", "c:created");

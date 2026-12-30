@@ -580,9 +580,9 @@ abstract class PollingTrigger<C extends Record> implements TriggerNode<C>, Trigg
   }
 
   static String busyText(Overloaded e) {
-    return "The server is busy ("
-        + Why.of(e)
-        + "): the trigger's place stays where it was, and the next poll tries again";
+    return "Polling Google was refused room, so it keeps its place and tries again at the next poll ("
+        + Why.inBrackets(e)
+        + ")";
   }
 
   /**
@@ -881,7 +881,7 @@ abstract class PollingTrigger<C extends Record> implements TriggerNode<C>, Trigg
       succeeded(host);
     } catch (Overloaded e) {
       busy(host, e);
-      throw new NodeError("The server is busy: " + Why.of(e), e);
+      throw new NodeError("The server has no room for this now: " + Why.of(e), e);
     } catch (TriggerDisabled | InterruptedException e) {
       throw e;
     } catch (ContextFull e) {

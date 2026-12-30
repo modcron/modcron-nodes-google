@@ -21,6 +21,15 @@ final class Why {
     return kind(deepest(e));
   }
 
+  /** As {@link #of}, for words that go inside brackets: no full stop at the end. */
+  static String inBrackets(Throwable e) {
+    String w = of(e);
+    while (w.endsWith(".") && !w.endsWith("..")) {
+      w = w.substring(0, w.length() - 1).strip();
+    }
+    return w;
+  }
+
   /** The innermost cause (at most 8 hops), where a wrapper such as ExecutionException says nothing. */
   private static Throwable deepest(Throwable e) {
     Throwable t = e;
