@@ -313,6 +313,21 @@ class GmailInTest {
   }
 
   @Test
+  void aRenamedAttachmentIsListedUnderItsNewNameWithItsOriginalName() throws Exception {
+    var h = host(new GmailIn.Config("acc", "INBOX", null, 60, "from-now", 50, false, true));
+    node.tick(h);
+    String id = mail.add("a@x.com", "f", "t", "INBOX");
+    mail.attach(id, "a.txt", "text/plain", "one".getBytes(StandardCharsets.UTF_8));
+    mail.attach(id, "a.txt", "text/plain", "two".getBytes(StandardCharsets.UTF_8));
+    node.tick(h);
+    var m = (com.modcron.node.Message) h.emitted.getFirst()[1];
+    assertThat(m.attachments()).containsOnlyKeys("a.txt", "a (2).txt");
+    JsonNode second = m.payload().get("attachments").get(1);
+    assertThat(second.get("filename").asString()).isEqualTo("a (2).txt");
+    assertThat(second.get("originalName").asString()).isEqualTo("a.txt");
+  }
+
+  @Test
   void anAttachmentThatFailsWhileGoogleIsOutOfReachIsTriedAgainWithTheMail() throws Exception {
     var c = new GmailIn.Config("acc", "INBOX", null, 60, "from-now", 50, false, true);
     var h = host(c);

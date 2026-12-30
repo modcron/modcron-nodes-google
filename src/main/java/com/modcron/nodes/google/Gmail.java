@@ -41,7 +41,9 @@ import tools.jackson.databind.node.ObjectNode;
             + " written to the result path: a list gives {messages, count}; get, attachments and"
             + " fetch-each give the parsed message with id, threadId, labelIds, snippet,"
             + " receivedAt, subject, from, fromAddress, to, cc, bcc, replyTo, date, messageId,"
-            + " headers, text, html and attachments (filename, mimeType, size, attachmentId);"
+            + " headers, text, html and attachments (filename, mimeType, size, attachmentId; a file"
+            + " put into the message under another name, as its own was taken, has that name as"
+            + " filename and its own as originalName);"
             + " send, reply and draft give the ids Google made. Message ids come from paths, such"
             + " as {{payload.id}}, so nodes chain. Send, reply and draft attach the message's"
             + " attachments named in 'Attach'. Throttling (429, or 403 rateLimitExceeded) is tried"
@@ -337,29 +339,40 @@ public class Gmail implements ProcessNode<Gmail.Config> {
       throws NodeError {
     String id = Support.required(c.messageId(), in, "Message id");
     JsonNode raw = g.json(Req.get(API + "/messages/" + enc(id)).param("format", "full"));
-    Message out = Support.put(in, c.resultPath(), GmailParse.parse(raw));
+    ObjectNode mail = GmailParse.parse(raw);
+    Message out = in;
     if (Boolean.TRUE.equals(c.downloadAttachments())) {
       try (Downloads into = new Downloads(host.memory(), host.simulating())) {
-        out = addAttachments(g, id, raw, out, List.of(), null, into);
+        out = addAttachments(g, id, raw, listed(mail), out, List.of(), null, into);
       }
     }
-    return out;
+    return Support.put(out, c.resultPath(), mail);
   }
 
   private Message attachments(GoogleClient g, Config c, Message in, NodeHost<Config> host)
       throws NodeError {
     String id = Support.required(c.messageId(), in, "Message id");
     JsonNode raw = g.json(Req.get(API + "/messages/" + enc(id)).param("format", "full"));
-    Message out = Support.put(in, c.resultPath(), GmailParse.parse(raw));
+    ObjectNode mail = GmailParse.parse(raw);
+    Message out;
     try (Downloads into = new Downloads(host.memory(), host.simulating())) {
-      return addAttachments(
-          g, id, raw, out, Support.list(c.attachmentNames(), in), null, into);
+      out =
+          addAttachments(
+              g, id, raw, listed(mail), in, Support.list(c.attachmentNames(), in), null, into);
     }
+    return Support.put(out, c.resultPath(), mail);
+  }
+
+  /** The parsed mail's own list of its attachments. */
+  static ArrayNode listed(JsonNode mail) {
+    return (ArrayNode) mail.get("attachments");
   }
 
   /**
    * Adds the mail's attachments to the message, each read into working memory reserved for it
-   * first ({@code into}; working memory bounds them all) and attached from there.
+   * first ({@code into}; working memory bounds them all) and attached from there. Its entry in
+   * {@code listed} gets the name it is attached under, so a flow can find it; {@code originalName}
+   * then keeps the name it had, if it had one.
    * With {@code leftOut} given, an attachment that can never be fetched (too large,
    * gone, unreadable: {@code leaveOut} says why, or null if the failure may pass) is left out and
    * listed there as {name, reason}, and the rest still come; without it, any failure is thrown.
@@ -368,13 +381,15 @@ public class Gmail implements ProcessNode<Gmail.Config> {
       GoogleClient g,
       String id,
       JsonNode raw,
+      ArrayNode listed,
       Message out,
       List<String> only,
       tools.jackson.databind.node.ArrayNode leftOut,
       Downloads into)
       throws NodeError {
-    for (JsonNode a : GmailParse.parse(raw).get("attachments")) {
-      String name = a.path("filename").asString("");
+    for (JsonNode a : listed) {
+      String own = a.path("filename").asString("");
+      String name = own;
       if (name.isEmpty()) {
         name = "attachment-" + a.path("partId").asString("");
       }
@@ -396,13 +411,21 @@ public class Gmail implements ProcessNode<Gmail.Config> {
                           .allowBytes(Req.DOWNLOAD_MAX),
                       into.base64Reader("data", a.path("size").asLong(0), g.timeout()))
                   .body();
-          out = into.attach(out, uniqueName(out, name), type, data);
+          name = uniqueName(out, name);
+          out = into.attach(out, name, type, data);
         } else {
           byte[] data = GmailParse.inlineData(raw, a.path("partId").asString(""));
           if (data == null) {
             continue;
           }
-          out = into.attachHeld(out, uniqueName(out, name), type, data, g.timeout());
+          name = uniqueName(out, name);
+          out = into.attachHeld(out, name, type, data, g.timeout());
+        }
+        if (!name.equals(own)) {
+          ((ObjectNode) a).put("filename", name);
+          if (!own.isEmpty()) {
+            ((ObjectNode) a).put("originalName", own);
+          }
         }
       } catch (NodeError | RuntimeException e) {
         String why = leftOut == null ? null : leaveOut(e);
@@ -410,7 +433,7 @@ public class Gmail implements ProcessNode<Gmail.Config> {
           throw e;
         }
         var o = leftOut.addObject();
-        o.put("name", name);
+        o.put("name", own.isEmpty() ? name : own);
         o.put("reason", why + " (" + Why.of(e) + ")");
         continue;
       }

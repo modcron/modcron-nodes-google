@@ -39,7 +39,8 @@ import tools.jackson.databind.node.ObjectNode;
             + " mail (id, threadId, labelIds, snippet, receivedAt, subject, from, fromAddress, to,"
             + " cc, replyTo, date, messageId, headers, text, html and the list of attachments);"
             + " with 'Download attachments' the files are also put into the message's"
-            + " attachments. The history id is kept in the node context, so a restart carries on"
+            + " attachments; where a name is taken already, the next one is named 'name (2).ext',"
+            + " and its entry in the list has that as filename and its own as originalName. The history id is kept in the node context, so a restart carries on"
             + " where it stopped. If Gmail has dropped that history id (it keeps them for about a"
             + " week), the node starts again from now and also emits the mail that arrived since"
             + " the last successful poll. On the first run it either emits the mail that is there"
@@ -403,12 +404,16 @@ public class GmailIn extends PollingTrigger<GmailIn.Config> implements TriggerNo
       // An attachment that can never be fetched is left out and listed; the mail is still sent. One that may pass (an outage) fails the poll, to be tried again.
       ArrayNode leftOut = Support.arr();
       try (Downloads into = new Downloads(host.memory(), host.simulating())) {
-        m = Gmail.addAttachments(g, id, raw, m, List.of(), leftOut, into);
+        ObjectNode payload = ((ObjectNode) m.payload()).deepCopy();
+        m =
+            Gmail.addAttachments(
+                g, id, raw, Gmail.listed(payload), m, List.of(), leftOut, into);
+        if (!leftOut.isEmpty()) {
+          payload.set("attachmentsLeftOut", leftOut);
+        }
+        m = m.withPayload(payload);
       }
       if (!leftOut.isEmpty()) {
-        ObjectNode payload = ((ObjectNode) m.payload()).deepCopy();
-        payload.set("attachmentsLeftOut", leftOut);
-        m = m.withPayload(payload);
         host.log()
             .warn(
                 "Mail "

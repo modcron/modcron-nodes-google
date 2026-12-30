@@ -175,6 +175,21 @@ class GmailTest {
         .isEqualTo("full");
   }
 
+  /** The list used to give the same name twice, so a flow could not tell which file was which. */
+  @Test
+  void aRenamedAttachmentIsListedUnderItsNewNameWithItsOriginalName() throws Exception {
+    String id = mail.add("a@x.com", "Files", "see", "INBOX");
+    mail.attach(id, "image.png", "image/png", new byte[] {1});
+    mail.attach(id, "image.png", "image/png", new byte[] {2});
+    Message m = run(config("attachments"), "{\"id\":\"" + id + "\"}");
+    assertThat(m.attachments()).containsOnlyKeys("image.png", "image (2).png");
+    var listed = m.payload().get("attachments");
+    assertThat(listed.get(0).get("filename").asString()).isEqualTo("image.png");
+    assertThat(listed.get(0).has("originalName")).isFalse();
+    assertThat(listed.get(1).get("filename").asString()).isEqualTo("image (2).png");
+    assertThat(listed.get(1).get("originalName").asString()).isEqualTo("image.png");
+  }
+
   @Test
   void getDownloadsAttachmentsIntoTheMessage() throws Exception {
     String id = mail.add("a@x.com", "Files", "see", "INBOX");
