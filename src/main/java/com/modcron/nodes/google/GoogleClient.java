@@ -356,7 +356,7 @@ public final class GoogleClient {
     }
     String dots = dotSegment(u);
     if (dots != null) {
-      throw new NodeError(
+      throw new BadSetting(
           "The address "
               + address
               + " has a '"

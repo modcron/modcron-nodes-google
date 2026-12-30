@@ -118,7 +118,10 @@ abstract class PollingTrigger<C extends Record> implements TriggerNode<C>, Trigg
     OUTAGE,
     /** The sign-in was refused: the only trouble that ends in giving up. */
     SIGN_IN,
-    /** Google refuses what the node asks for: no rights, not found, a request it does not take. */
+    /**
+     * Google refuses what the node asks for (no rights, not found, a request it does not take), or
+     * a setting cannot be used.
+     */
     OPERATOR_MUST_CHANGE
   }
 
@@ -388,7 +391,7 @@ abstract class PollingTrigger<C extends Record> implements TriggerNode<C>, Trigg
   private void beginRound(TriggerHost<C> host) throws Exception {
     String service = service(host.config());
     if (service == null || service.isBlank()) {
-      throw new NodeError("No service is chosen: pick a Google account service");
+      throw new BadSetting("No service is chosen: pick a Google account service");
     }
     TokenSource server = clientSource().tokens(host, service);
     String token = server.accessToken();
@@ -768,7 +771,10 @@ abstract class PollingTrigger<C extends Record> implements TriggerNode<C>, Trigg
                 + " trying. ("
                 + Why.of(e)
                 + ")"
-            : "Google refuses what this node asks for: check its settings. Still trying; it goes"
+            : (e instanceof BadSetting
+                    ? "A setting of this node cannot be used"
+                    : "Google refuses what this node asks for")
+                + ": check its settings. Still trying; it goes"
                 + " on by itself once that is put right. ("
                 + Why.of(e)
                 + ")");
@@ -840,6 +846,9 @@ abstract class PollingTrigger<C extends Record> implements TriggerNode<C>, Trigg
     // token may pass by itself (Google's token address not answering a refresh).
     if (e instanceof NeedsSigningIn) {
       return Trouble.SIGN_IN;
+    }
+    if (e instanceof BadSetting) {
+      return Trouble.OPERATOR_MUST_CHANGE;
     }
     if (e instanceof NoAnswer || e instanceof TokenUnavailable) {
       return Trouble.UNREACHABLE;

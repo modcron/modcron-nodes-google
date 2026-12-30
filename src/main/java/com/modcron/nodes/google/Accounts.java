@@ -32,7 +32,7 @@ final class Accounts {
             NodeHost<?> host, String service, GoogleClient.Sleeper wait, TokenSource tokens)
             throws NodeError {
           if (service == null || service.isBlank()) {
-            throw new NodeError("No service is chosen: pick a Google account service");
+            throw new BadSetting("No service is chosen: pick a Google account service");
           }
           return new GoogleClient(
               Http.of(host.httpClient()), tokens, null, 5, wait, java.time.Duration.ofSeconds(60));
@@ -51,7 +51,7 @@ final class Accounts {
       NodeHost<?> host, String service, String testBase, GoogleClient.Sleeper wait)
       throws NodeError {
     if (service == null || service.isBlank()) {
-      throw new NodeError("No service is chosen: pick a Google account service");
+      throw new BadSetting("No service is chosen: pick a Google account service");
     }
     // The server refreshes the token; the node never sees the refresh token.
     return new GoogleClient(

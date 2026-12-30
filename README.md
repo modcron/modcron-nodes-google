@@ -69,7 +69,7 @@ line.
 |---|---|---|
 | **Google cannot be reached**: no connection, a dropped one, a timeout, an answer that stops part-way, no access token to be had for now | 1 minute | "Gmail In has not reached Google since 01:02 UTC (...); still retrying" |
 | **Google answers "not now"**: 429 or a rate-limit 403, any 5xx, 408, 409, 423, 425, an answer that is not JSON, or an error the trigger does not know | 15 minutes, or as long as Google asks (`Retry-After`) up to that | "Gmail In has had no usable answer from Google since 01:02 UTC (...); still retrying" |
-| **An operator must change something**: 403 (no rights, or a sign-in without the access), 404, 400 and other refusals | 5 minutes | "Google refused access: give the account ... rights ...", or "Google refuses what this node asks for: check its settings ..." |
+| **An operator must change something**: 403 (no rights, or a sign-in without the access), 404, 400 and other refusals; or a setting cannot be used (no service chosen, a label that does not exist) | 5 minutes | "Google refused access: give the account ... rights ...", or "Google refuses what this node asks for: check its settings ..." |
 | **The sign-in is refused**: 401 with a fresh token too, or the service is not signed in | the normal interval, 5 times; then the trigger **stops polling** | "The service 'x' may need signing in again: ...", then "Polling has stopped: Google refused the sign-in 5 times. Sign the service 'x' in again, then reset the node." |
 
 More tries of a refused sign-in could lock the account. An outage in between does not start the count of 5 again; a poll

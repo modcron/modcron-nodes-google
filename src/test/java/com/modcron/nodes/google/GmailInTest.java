@@ -11,6 +11,8 @@ import java.util.List;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import tools.jackson.databind.JsonNode;
 
 class GmailInTest {
@@ -513,6 +515,25 @@ class GmailInTest {
     assertThat(ids(h)).containsExactly(a);
   }
 
+  /** It is no fault of Google's: the alarm says what to change, and the trigger goes on after. */
+  @ParameterizedTest(name = "service {0}, label {1}")
+  @CsvSource({"acc, Nope, There is no label", ", INBOX, No service is chosen"})
+  void aSettingThatCannotBeUsedRaisesTheAlarmAndIsTriedAgain(
+      String service, String label, String words) throws Exception {
+    fake.on("GET", FakeGmail.P + "/labels", "{\"labels\":[]}");
+    var h = host(new GmailIn.Config(service, label, null, 60, "from-now", 50, false, false));
+    h.recordFailures = true;
+    for (int i = 0; i < 2 * PollingTrigger.GIVE_UP_AFTER; i++) {
+      node.tick(h);
+      assertThat(h.alarm)
+          .startsWith("A setting of this node cannot be used: check its settings. Still trying")
+          .contains(words);
+      h.advance(PollingTrigger.MAX_OPERATOR_WAIT);
+    }
+    assertThat(h.failures).isEmpty();
+    assertThat(h.logLines).filteredOn(l -> l.startsWith("warn: Polling Google failed")).hasSize(10);
+  }
+
   /** A refused request used to stop the trigger after 5 polls, for ever, with no alarm. */
   @Test
   void aRefusedRequestNeverStopsTheTriggerAndItGoesOnByItself() throws Exception {
@@ -919,6 +940,7 @@ class GmailInTest {
           .isEqualTo(outage);
     }
     assertThat(PollingTrigger.trouble(new NoAnswer("whatever", null))).isEqualTo(unreachable);
+    assertThat(PollingTrigger.trouble(new BadSetting("whatever"))).isEqualTo(operator);
     // By type, never by the words (core's NeedsSigningIn).
     assertThat(PollingTrigger.trouble(new com.modcron.node.NeedsSigningIn("acc", "whatever")))
         .isEqualTo(signIn);

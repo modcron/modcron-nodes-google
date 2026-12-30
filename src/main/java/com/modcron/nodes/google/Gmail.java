@@ -655,7 +655,7 @@ public class Gmail implements ProcessNode<Gmail.Config> {
         }
       }
       if (found == null) {
-        throw new NodeError("There is no label '" + l + "'");
+        throw new BadSetting("There is no label '" + l + "'");
       }
       out.add(found);
     }
