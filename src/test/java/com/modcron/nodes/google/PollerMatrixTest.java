@@ -103,6 +103,8 @@ class PollerMatrixTest {
      * a reset starts it again and the alarm ends.
      */
     SIGN_IN,
+    /** Not signed in: the alarm at once, no crash, never stops; after a sign-in it goes on by itself. */
+    SIGNED_OUT,
     /** Disabled: nothing happens; after enabling, the item is sent. */
     DISABLED,
     /** The first run cannot reach Google: alarm, no crash; when it clears, it starts. */
@@ -463,7 +465,7 @@ class PollerMatrixTest {
       cases.add(
           new Case(t, "cursor call -> 200 not JSON", Expect.OUTAGE)
               .cursor(s -> new Answer(200, "<html>", Map.of("Content-Type", "text/html"))));
-      cases.add(new Case(t, "token: NeedsSigningIn", Expect.SIGN_IN).token());
+      cases.add(new Case(t, "token: NeedsSigningIn", Expect.SIGNED_OUT).token());
       cases.add(new Case(t, "token: refresh cannot reach Google", Expect.OUTAGE).refresh());
       cases.add(new Case(t, "disabled while item arrives", Expect.DISABLED).disabled());
       // "first run 403" is left out: NodeHarness refuses a trigger that fails before its start
@@ -547,13 +549,19 @@ class PollerMatrixTest {
             .as(what)
             .startsWith("Polling has stopped: Google refused the sign-in 5 times. Sign the service");
         assertThat(o.emittedDuring()).as(what).isZero();
-        if (what.contains("token: NeedsSigningIn")) {
-          // nobody has signed the service in: the next step, in these words only
-          assertThat(o.lines())
-              .as(what)
-              .anyMatch(l -> l.contains("Google is not signed in yet: open the service"))
-              .noneMatch(l -> l.contains("may need signing in again"));
-        }
+        assertThat(a.status()).as(what).isEqualTo(NodeStatus.ENABLED);
+        assertThat(o.alarmAfter()).as(what).isFalse();
+        assertThat(o.emitted()).as(what).containsExactly("new1");
+      }
+      case SIGNED_OUT -> {
+        assertThat(d.status()).as(what).isEqualTo(NodeStatus.ENABLED);
+        assertThat(d.crashes()).as(what).isZero();
+        assertThat(o.pluginAlarmDuring())
+            .as(what)
+            .startsWith("Google is not signed in yet: open the service")
+            .endsWith("The trigger goes on by itself after that.");
+        assertThat(o.emittedDuring()).as(what).isZero();
+        assertThat(o.lines()).as(what).noneMatch(l -> l.contains("may need signing in again"));
         assertThat(a.status()).as(what).isEqualTo(NodeStatus.ENABLED);
         assertThat(o.alarmAfter()).as(what).isFalse();
         assertThat(o.emitted()).as(what).containsExactly("new1");

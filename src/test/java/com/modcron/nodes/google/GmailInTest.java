@@ -893,6 +893,78 @@ class GmailInTest {
     assertThat(h.failures).isEmpty();
   }
 
+  /** Nothing is asked of Google while signed out, so no number of polls ends the polling. */
+  @Test
+  void aSignedOutServiceNeverStopsTheTriggerAndASignInAloneStartsItAgain() throws Exception {
+    var h = host(config("INBOX", null, "from-now", false));
+    h.recordFailures = true;
+    node.tick(h);
+    fake.signedOut = true;
+    mail.add("a@x.com", "while signed out", "t", "INBOX");
+    int asked = fake.seen.size();
+    for (int i = 0; i < 3 * PollingTrigger.GIVE_UP_AFTER; i++) {
+      node.tick(h);
+      assertThat(h.alarm)
+          .isEqualTo(
+              "Google is not signed in yet: open the service 'acc' in Settings › Services and press"
+                  + " Sign in. The trigger goes on by itself after that.");
+    }
+    assertThat(fake.seen).hasSize(asked);
+    assertThat(h.logLines.stream().filter(l -> l.startsWith("warn: Google is not signed in yet")))
+        .hasSize(1);
+    fake.signedOut = false;
+    node.tick(h); // the next poll, with no reset
+    node.tick(h);
+    assertThat(h.emitted).hasSize(1);
+    assertThat(h.alarm).isNull();
+    assertThat(h.failures).isEmpty();
+  }
+
+  /** Being signed out says nothing of refused sign-ins: it neither adds to their count nor ends it. */
+  @Test
+  void pollsWhileSignedOutLeaveTheCountOfRefusedSignInsAsItIs() throws Exception {
+    var h = host(config("INBOX", null, "from-now", false));
+    node.tick(h);
+    fake.on(
+        "GET",
+        FakeGmail.P + "/history",
+        s -> FakeGoogle.Answer.error(401, "UNAUTHENTICATED", "no"));
+    for (int i = 1; i < PollingTrigger.GIVE_UP_AFTER; i++) {
+      node.tick(h);
+    }
+    fake.signedOut = true;
+    for (int i = 0; i < PollingTrigger.GIVE_UP_AFTER; i++) {
+      node.tick(h);
+    }
+    assertThat(h.alarm).startsWith("Google is not signed in yet");
+    fake.signedOut = false;
+    node.tick(h); // the 5th refusal
+    assertThat(h.alarm).startsWith("Polling has stopped: Google refused the sign-in 5 times.");
+  }
+
+  /** The wait of an outage does not hold up the first poll after a sign-in. */
+  @Test
+  void signedOutDuringAnOutageTheTriggerPollsAtItsIntervalAgain() throws Exception {
+    var h = host(config("INBOX", null, "from-now", false));
+    node.tick(h);
+    int[] code = {503};
+    fake.on(
+        "GET",
+        FakeGmail.P + "/history",
+        s -> code[0] == 0 ? mail.history(s) : FakeGoogle.Answer.error(code[0], "X", "later"));
+    node.tick(h);
+    fake.signedOut = true;
+    h.advance(PollingTrigger.MAX_OUTAGE_WAIT);
+    node.tick(h);
+    assertThat(h.alarm).startsWith("Google is not signed in yet");
+    assertThat(h.logLines).noneMatch(l -> l.contains("reached Google again"));
+    fake.signedOut = false;
+    code[0] = 0;
+    node.tick(h); // at once: no wait left over
+    assertThat(h.logLines).anyMatch(l -> l.contains("reached Google again"));
+    assertThat(h.alarm).isNull();
+  }
+
   /** A 403 got past the sign-in, so the refusals before it say nothing of the ones after. */
   @Test
   void anAccountWithoutRightsStartsTheCountOfRefusedSignInsAgain() throws Exception {
@@ -1020,7 +1092,7 @@ class GmailInTest {
     assertThat(PollingTrigger.trouble(new BadSetting("whatever"))).isEqualTo(operator);
     // By type, never by the words (core's NeedsSigningIn).
     assertThat(PollingTrigger.trouble(new com.modcron.node.NeedsSigningIn("acc", "whatever")))
-        .isEqualTo(signIn);
+        .isEqualTo(PollingTrigger.Trouble.SIGNED_OUT);
     assertThat(
             PollingTrigger.trouble(
                 new TokenUnavailable(

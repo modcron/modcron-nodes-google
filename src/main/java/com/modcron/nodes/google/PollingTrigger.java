@@ -30,8 +30,8 @@ import tools.jackson.databind.JsonNode;
  * start or a deploy polls at once. It can be triggered by hand: one poll now, under the same lock as the scheduled
  * ones.
  *
- * <p>A failed poll is one of four kinds of {@link Trouble}. Only a refused sign-in makes the trigger
- * give up; in every other kind it keeps its place, skips nothing, keeps its alarm raised and tries
+ * <p>A failed poll is one of five kinds of {@link Trouble}. Only a sign-in that Google refuses makes the
+ * trigger give up; in every other kind it keeps its place, skips nothing, keeps its alarm raised and tries
  * again for ever, after waits that grow up to a maximum for that kind, skipping the ticks in
  * between.
  *
@@ -72,9 +72,12 @@ abstract class PollingTrigger<C extends Record> implements TriggerNode<C>, Trigg
           + " (throttling, any 5xx, an answer that is not JSON) at most 15 minutes apart, or as long"
           + " as Google asks up to that; while an operator must change something (Google answers 403:"
           + " the account has no rights, 404: not found, or refuses the request) at most 5 minutes"
-          + " apart. A longer interval wins. It goes on by itself once that is over. Only a refused"
-          + " sign-in stops it: after 5 of them (Google answers 401 with a fresh token too, or the"
-          + " service needs signing in) it stops polling and the alarm stays, as more tries could"
+          + " apart. A longer interval wins. It goes on by itself once that is over. While the"
+          + " service is not signed in (never, or signed out, also because Google refused to renew"
+          + " its access) nothing is asked of Google, the alarm says to sign in, and the trigger"
+          + " goes on by itself after that. Only a refused"
+          + " sign-in stops it: after 5 of them (Google answers 401 with a fresh token too)"
+          + " it stops polling and the alarm stays, as more tries could"
           + " lock the account. Sign the service in again, then reset the node. If the node's context"
           + " is full and the saved place cannot be written, the alarm says so, the place stays where"
           + " it was, and the next poll tries again; what was already sent is not sent again while"
@@ -120,6 +123,11 @@ abstract class PollingTrigger<C extends Record> implements TriggerNode<C>, Trigg
     OUTAGE,
     /** The sign-in was refused: the only trouble that ends in giving up. */
     SIGN_IN,
+    /**
+     * The server has no sign-in for the service: Google is not asked, so no account can be locked,
+     * and only a person can change it. Polled at the normal interval, counted towards nothing.
+     */
+    SIGNED_OUT,
     /**
      * Google refuses what the node asks for (no rights, not found, a request it does not take), or
      * a setting cannot be used.
@@ -169,6 +177,9 @@ abstract class PollingTrigger<C extends Record> implements TriggerNode<C>, Trigg
 
   /** Given up after refused sign-ins: no tick polls, until a poll by hand works. */
   private boolean gaveUp;
+
+  /** The log has said that the service is not signed in: the next polls say it quietly. */
+  private boolean saidSignedOut;
 
   /** In an outage: since when; null if Google was reached at the last try. */
   private Instant outageSince;
@@ -666,6 +677,7 @@ abstract class PollingTrigger<C extends Record> implements TriggerNode<C>, Trigg
     operatorTries = 0;
     signInsRefused = 0;
     gaveUp = false;
+    saidSignedOut = false;
     notBefore = null;
     if (keepSkipAlarm) {
       keepSkipAlarm = false; // raised by this poll: it stays until the next one that works
@@ -696,14 +708,36 @@ abstract class PollingTrigger<C extends Record> implements TriggerNode<C>, Trigg
     if (trouble == Trouble.OPERATOR_MUST_CHANGE) {
       signInsRefused = 0; // the sign-in was taken
     }
+    if (trouble != Trouble.SIGNED_OUT) {
+      saidSignedOut = false;
+    }
     switch (trouble) {
       case SIGN_IN -> signIn(host, e);
+      case SIGNED_OUT -> signedOut(host);
       case UNREACHABLE ->
           outage(host, every, began, e, trouble, backoff(++unreachableTries, MAX_UNREACHABLE_WAIT));
       case OUTAGE ->
           outage(host, every, began, e, trouble, backoff(++outageTries, MAX_OUTAGE_WAIT));
       case OPERATOR_MUST_CHANGE -> operatorMustChange(host, every, began, at, e);
     }
+  }
+
+  /**
+   * The service is not signed in. The alarm is raised at every poll (a disable ends an alarm); the
+   * first poll after a sign-in goes on from the saved place. Whether Google can be reached is not
+   * known, so an outage is not ended here.
+   */
+  private void signedOut(TriggerHost<C> host) {
+    notBefore = null;
+    String text =
+        Accounts.notSignedIn(service(host.config())) + " The trigger goes on by itself after that.";
+    host.alarm(text);
+    if (saidSignedOut) {
+      host.log().debug(text);
+    } else {
+      host.log().warn(text);
+    }
+    saidSignedOut = true;
   }
 
   /**
@@ -714,12 +748,9 @@ abstract class PollingTrigger<C extends Record> implements TriggerNode<C>, Trigg
     signInsRefused++;
     notBefore = null;
     String service = service(host.config());
-    boolean never = e instanceof NeedsSigningIn;
     if (signInsRefused < GIVE_UP_AFTER) {
       String alarm =
-          never
-              ? Accounts.notSignedIn(service)
-              : "The service '" + service + "' may need signing in again: " + Why.of(e);
+          "The service '" + service + "' may need signing in again: " + Why.of(e);
       host.alarm(alarm);
       host.log()
           .warn(
@@ -878,7 +909,7 @@ abstract class PollingTrigger<C extends Record> implements TriggerNode<C>, Trigg
     // The engine says by type when the service needs signing in again; any other failure to get a
     // token may pass by itself (Google's token address not answering a refresh).
     if (e instanceof NeedsSigningIn) {
-      return Trouble.SIGN_IN;
+      return Trouble.SIGNED_OUT;
     }
     if (e instanceof BadSetting) {
       return Trouble.OPERATOR_MUST_CHANGE;

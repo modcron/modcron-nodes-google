@@ -99,6 +99,16 @@ class FakeGoogle implements AutoCloseable {
   /** The token {@link #client} signs with; a new sign-in gives a new one. */
   volatile String token = "test-token";
 
+  /** The server has no sign-in for the service: the polls of a trigger get no token. */
+  volatile boolean signedOut;
+
+  private String pollToken() throws com.modcron.node.NodeError {
+    if (signedOut) {
+      throw new com.modcron.node.NeedsSigningIn("acc", Accounts.notSignedIn("acc"));
+    }
+    return token;
+  }
+
   /** So many of the next calls, whatever they are, are refused with {@link #refuseWith}. */
   volatile int refuseNext;
 
@@ -226,7 +236,7 @@ class FakeGoogle implements AutoCloseable {
 
       @Override
       public TokenSource tokens(com.modcron.node.NodeHost<?> host, String service) {
-        return () -> token;
+        return FakeGoogle.this::pollToken;
       }
 
       @Override
