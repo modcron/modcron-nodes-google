@@ -501,6 +501,69 @@ class AccountChangeTest {
         .noneMatch(l -> l.contains("different account") || l.contains("Cannot read"));
   }
 
+  private static boolean carriesAPlace(FakeGoogle.Seen s) {
+    return s.q("startHistoryId") != null || s.q("syncToken") != null || s.q("pageToken") != null;
+  }
+
+  /** Whose account it is cannot be told while all is refused: the place is kept, but never used. */
+  @org.junit.jupiter.params.ParameterizedTest
+  @org.junit.jupiter.params.provider.ValueSource(strings = {"gmail", "calendar", "drive"})
+  void anotherAccountWhoseCallsAreAllRefusedNeverUsesThePlaceAndIsFoundOutLater(String which)
+      throws Exception {
+    var w = watched(which);
+    w.tick();
+    JsonNode placeOfA = w.place();
+    w.change().run();
+    fake.signInAs("account-b", "token-b");
+    fake.refuseNext = Integer.MAX_VALUE;
+    for (int i = 0; i < 3; i++) {
+      w.tick();
+      w.host().advance(PollingTrigger.MAX_OPERATOR_WAIT);
+    }
+    assertThat(fake.refused).isNotEmpty().noneMatch(AccountChangeTest::carriesAPlace);
+    assertThat(w.place()).isEqualTo(placeOfA);
+    fake.refuseNext = 0;
+    int before = fake.seen.size();
+    w.tick();
+    assertThat(fake.seen.subList(before, fake.seen.size()))
+        .noneMatch(AccountChangeTest::carriesAPlace);
+    assertThat(account(w.host())).isEqualTo("account-b");
+    assertThat(w.host().alarm).isEqualTo(SWITCHED);
+    assertThat(w.host().emitted).isEmpty();
+  }
+
+  /** The token is renewed part-way through a poll, and from then on every call is refused. */
+  @Test
+  void aNewTokenPartWayWhoseCallsAreAllRefusedKeepsThePlace() throws Exception {
+    var h = host("from-now");
+    node.tick(h);
+    JsonNode place = cursor(h).deepCopy();
+    mail.add("a@x.com", "one", "t", "INBOX");
+    boolean[] over = {false};
+    fake.on(
+        "GET",
+        HISTORY,
+        s -> {
+          if (over[0]) {
+            return mail.history(s);
+          }
+          fake.token = "test-token-2";
+          fake.refuseNext = Integer.MAX_VALUE;
+          return FakeGoogle.Answer.error(401, "UNAUTHENTICATED", "Expired");
+        });
+    node.tick(h);
+    assertThat(h.alarm).startsWith("Google refused access");
+    assertThat(cursor(h)).isEqualTo(place);
+    assertThat(fake.refused).noneMatch(AccountChangeTest::carriesAPlace);
+    over[0] = true;
+    fake.refuseNext = 0;
+    h.advance(PollingTrigger.MAX_OPERATOR_WAIT);
+    node.tick(h);
+    assertThat(ids(h)).containsExactly("m1");
+    assertThat(account(h)).isEqualTo("account-a");
+    assertThat(h.alarm).isNull();
+  }
+
   /** The refusal ends between the account read and the call after it: the account is read again. */
   @org.junit.jupiter.params.ParameterizedTest
   @org.junit.jupiter.params.provider.ValueSource(strings = {"gmail", "calendar", "drive"})

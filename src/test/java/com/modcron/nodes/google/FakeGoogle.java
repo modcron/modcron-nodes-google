@@ -104,6 +104,9 @@ class FakeGoogle implements AutoCloseable {
 
   volatile int refuseWith = 403;
 
+  /** The calls refused so; they are not in {@link #seen}. */
+  final List<Seen> refused = new CopyOnWriteArrayList<>();
+
   /** The account look-ups answered by the fake itself. */
   final List<Seen> accountLookups = new CopyOnWriteArrayList<>();
 
@@ -146,6 +149,7 @@ class FakeGoogle implements AutoCloseable {
           Answer a = null;
           if (refuseNext > 0) {
             refuseNext--;
+            refused.add(s);
             a = Answer.error(refuseWith, "REFUSED", "No");
           }
           for (int i = routes.size() - 1; a == null && i >= 0; i--) {
