@@ -183,24 +183,22 @@ class DriveInTest {
     assertThat(((Message) loud.emitted.getLast()[1]).payload().get("removed").asBoolean()).isTrue();
   }
 
-  /** The poller rule: the same error at the same place 5 times in a row fails the trigger. */
   @Test
-  void theSameErrorAtTheSamePageTokenFiveTimesFailsTheTrigger() throws Exception {
+  void aNotNowAtTheSamePageTokenNeverStopsTheTrigger() throws Exception {
     var h = new TestHost<>(cfg(null, false));
     h.recordFailures = true;
     changes.add(change("a", "p", false, T1, T1));
     node.tick(h); // first run: page token 1
     fake.on(
         "GET", "/drive/v3/changes", s -> FakeGoogle.Answer.error(409, "ABORTED", "Backend Error"));
-    for (int i = 0; i < PollingTrigger.GIVE_UP_AFTER; i++) {
+    for (int i = 0; i < 2 * PollingTrigger.GIVE_UP_AFTER; i++) {
       node.tick(h);
+      assertThat(h.alarm)
+          .startsWith("Test node has had no usable answer from Google since")
+          .contains("Backend Error");
+      h.advance(PollingTrigger.MAX_OUTAGE_WAIT);
     }
-    assertThat(h.failures)
-        .singleElement()
-        .extracting(Throwable::getMessage)
-        .asString()
-        .startsWith("Polling Google failed 5 times in a row at page token 1 with the same error:")
-        .contains("Backend Error");
+    assertThat(h.failures).isEmpty();
   }
 
   @Test
@@ -229,7 +227,7 @@ class DriveInTest {
 
   /** A 400 or 404 that persists used to start again from now at every poll. */
   @Test
-  void aRefusedTokenStartsAgainOnceThenTheErrorFailsTheTriggerIfItPersists() throws Exception {
+  void aRefusedTokenStartsAgainOnceThenTheAlarmStandsWhileTheErrorPersists() throws Exception {
     var h = new TestHost<>(cfg(null, false));
     h.recordFailures = true;
     node.tick(h);
@@ -241,11 +239,10 @@ class DriveInTest {
             .get(DriveIn.CURSOR)
             .get("pageToken")
             .asString();
-    for (int i = 1; i < PollingTrigger.GIVE_UP_AFTER; i++) {
+    for (int i = 0; i < 2 * PollingTrigger.GIVE_UP_AFTER; i++) {
       node.tick(h);
+      h.advance(PollingTrigger.MAX_OPERATOR_WAIT);
     }
-    assertThat(h.failures).isEmpty();
-    node.tick(h);
     assertThat(h.logLines.stream().filter(l -> l.contains("starting from now"))).hasSize(1);
     assertThat(
             h.context(com.modcron.node.Context.Level.NODE)
@@ -253,12 +250,10 @@ class DriveInTest {
                 .get("pageToken")
                 .asString())
         .isEqualTo(fresh);
-    assertThat(h.failures)
-        .singleElement()
-        .extracting(Throwable::getMessage)
-        .asString()
-        .startsWith("Polling Google failed 5 times in a row at page token " + fresh)
-        .contains("400");
+    assertThat(h.failures).isEmpty();
+    assertThat(h.alarm).startsWith("Google refuses what this node asks for").contains("400");
+    assertThat(h.logLines)
+        .anyMatch(l -> l.startsWith("warn: Polling Google failed at page token " + fresh));
   }
 
   @Test

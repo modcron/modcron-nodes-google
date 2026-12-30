@@ -115,7 +115,8 @@ public final class GoogleClient {
       if (status == 404 && mayHaveHappened && req.method().equals("DELETE")) {
         return new Reply(204, response.headers(), new byte[0]);
       }
-      GoogleException error = parseError(status, response.body());
+      GoogleException error =
+          parseError(status, response.body()).withRetryAfter(retryAfter(response));
       // A 401 (Google refused the token; nothing was done): ask for a current one and try once
       // more. A 403 that is not throttling only for a trigger's poll token, whose current token
       // may be another account's; never for a node, as a send must not go out twice and no token
@@ -213,7 +214,6 @@ public final class GoogleClient {
 
   private static final int MAX_REDIRECTS = 5;
 
-  // How the errors of a call that did not get an answer begin (PollingTrigger tells them apart).
   static final String NOT_CONNECTED = "Could not connect to Google";
   static final String TOO_SLOW = "The call to Google took longer than ";
   static final String CALL_FAILED = "The call to Google failed";
@@ -297,16 +297,16 @@ public final class GoogleClient {
         return new Raw(r.statusCode(), r.headers().map(), body);
       }
     } catch (java.net.http.HttpConnectTimeoutException | java.net.ConnectException e) {
-      throw new NodeError(NOT_CONNECTED + " (nothing was sent): " + Why.of(e), e);
+      throw new NoAnswer(NOT_CONNECTED + " (nothing was sent): " + Why.of(e), e);
     } catch (BodyTime.Stalled e) {
-      throw new NodeError(
+      throw new NoAnswer(
           "Google stopped sending the answer: " + e.getMessage() + maybe, e);
     } catch (java.net.http.HttpTimeoutException e) {
-      throw new NodeError(TOO_SLOW + timeout.toSeconds() + " s" + maybe, e);
+      throw new NoAnswer(TOO_SLOW + timeout.toSeconds() + " s" + maybe, e);
     } catch (Downloads.TooLarge e) {
       throw new NodeError(e.getMessage() + maybe, e);
     } catch (IOException e) {
-      throw new NodeError(CALL_FAILED + maybe + ": " + Why.of(e), e);
+      throw new NoAnswer(CALL_FAILED + maybe + ": " + Why.of(e), e);
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
       throw new NodeError("The call was interrupted", e);
@@ -461,11 +461,20 @@ public final class GoogleClient {
   }
 
   private static long waitMillis(Raw response, int attempt) {
-    String retryAfter = response.header("retry-after");
-    if (retryAfter != null && retryAfter.strip().matches("\\d+")) {
-      return Math.min(60_000, Long.parseLong(retryAfter.strip()) * 1000);
+    Duration asked = retryAfter(response);
+    if (asked != null) {
+      return Math.min(60_000, asked.toMillis());
     }
     return Math.min(30_000, 1000L << Math.min(attempt, 10));
+  }
+
+  /** How long Google asked us to wait, at most a day; null if it did not say it in seconds. */
+  private static Duration retryAfter(Raw response) {
+    String s = response.header("retry-after");
+    if (s == null || !s.strip().matches("\\d{1,9}")) {
+      return null;
+    }
+    return Duration.ofSeconds(Math.min(86_400, Long.parseLong(s.strip())));
   }
 
   static GoogleException parseError(int status, byte[] body) {

@@ -60,31 +60,33 @@ calendar, signed in as an account with no primary calendar), it may be another a
 with the info line and the alarm as for a switch ("… → an account that cannot be read"), and the check is off after
 that. Gmail and Calendar give an address, which can change (a renamed account): the trigger then starts afresh once.
 
-A failed poll is one of three kinds:
+Only a refused sign-in stops a trigger. After any other failed poll it keeps its saved place, skips nothing, keeps the
+node's alarm raised and tries again for ever, after 2, 4, 8 ... seconds up to a longest wait, skipping the scheduled polls
+in between (an interval longer than the wait wins). It goes on by itself once the trouble is over. Every try has a warn
+line.
 
-- **Google cannot be reached** (no connection, DNS, a timeout, 429 or a rate-limit 403, **any 5xx**): the trigger
-  never stops and never skips an item. It tries again after 2, 4, 8 ... seconds, at most 15 minutes, skipping the
-  scheduled polls in between, with a warn line per try. The node's alarm is raised at every failed try (it shows under
-  alarms, with an event at its start and end), and the node log has one error line when the outage begins ("Gmail In
-  has not reached Google since 01:02 UTC (...); still retrying") and one info line when it ends ("... reached Google
-  again after 42 minutes"). An answer from Google, even an error, ends the outage.
-- **The service may need signing in again** (401 after a fresh token was tried, 403 after a fresh token, or the
-  engine's "Service 'x' is not signed in"): the alarm is raised at once ("The service 'x' may need signing in again:
-  ..."; for a 403 it names both causes: signing in again, or no rights to that mailbox, calendar or folder) and
-  polling goes on at the normal interval, since a consent can take a while at a first sign-in. After 5 in a row the
-  trigger is reported as failed, saying it needs signing in again.
-- **Stuck at the saved place** (anything else, such as a 400 or an answer that cannot be read): after 5 failures in a
-  row at the same saved place with the same error (the same status code, status and reason, not the whole text) the
-  trigger is reported as failed.
-- **The node's context is full** (the share set by `modcron.context.memory`; the engine refuses a write that would grow
-  it with `ContextFull`): the place (cursor, sync token, page token, the recent ids) cannot be saved. This is handled like
-  storage that cannot be reached, not as a failed poll: the node's alarm says "Context is full: the trigger's place could
-  not be saved", the poll ends with the saved place where it was, it does **not** count towards the 5 in a row, and the
-  next poll tries again; the next poll that works clears the alarm. Nothing is lost (the place did not move) and nothing
-  is sent twice while the node runs: what a poll already sent from the page (Gmail In's and Calendar In's recent ids,
-  Drive In's changes of the page) is kept in memory and skipped when the page is read again. Only a reset, deploy or
-  restart of the trigger while the context is still full forgets that memory, and then the page is sent again (at least
-  once). Free room in the context or raise `modcron.context.memory` to end it.
+| What happened | Longest wait | The alarm |
+|---|---|---|
+| **Google cannot be reached**: no connection, a dropped one, a timeout, an answer that stops part-way, no access token to be had for now | 1 minute | "Gmail In has not reached Google since 01:02 UTC (...); still retrying" |
+| **Google answers "not now"**: 429 or a rate-limit 403, any 5xx, 408, 409, 423, 425, an answer that is not JSON, or an error the trigger does not know | 15 minutes, or as long as Google asks (`Retry-After`) up to that | "Gmail In has had no usable answer from Google since 01:02 UTC (...); still retrying" |
+| **An operator must change something**: 403 (no rights, or a sign-in without the access), 404, 400 and other refusals | 5 minutes | "Google refused access: give the account ... rights ...", or "Google refuses what this node asks for: check its settings ..." |
+| **The sign-in is refused**: 401 with a fresh token too, or the service is not signed in | the normal interval, 5 times; then the trigger **stops polling** | "The service 'x' may need signing in again: ...", then "Polling has stopped: Google refused the sign-in 5 times. Sign the service 'x' in again, then reset the node." |
+
+More tries of a refused sign-in could lock the account. An outage in between does not start the count of 5 again; a poll
+that works does, and so does an answer that got past the sign-in. After the stop the node is still shown as enabled, and
+its alarm stays. Sign the service in, then reset the node; a changed deploy, a disable and enable, a server restart or a
+poll by hand that works start it again too. An outage has one error line in the node log when it begins or its cause
+changes, and one info line when it ends ("... reached Google again after 42 minutes").
+
+**The node's context is full** (the share set by `modcron.context.memory`; the engine refuses a write that would grow
+it with `ContextFull`): the place (cursor, sync token, page token, the recent ids) cannot be saved. This is handled like
+storage that cannot be reached, not as a failed poll: the node's alarm says "Context is full: the trigger's place could
+not be saved", the poll ends with the saved place where it was, and the
+next poll tries again; the next poll that works clears the alarm. Nothing is lost (the place did not move) and nothing
+is sent twice while the node runs: what a poll already sent from the page (Gmail In's and Calendar In's recent ids,
+Drive In's changes of the page) is kept in memory and skipped when the page is read again. Only a reset, deploy or
+restart of the trigger while the context is still full forgets that memory, and then the page is sent again (at least
+once). Free room in the context or raise `modcron.context.memory` to end it.
 
 Every poll that works clears the alarm. Gmail In skips a mail only when it can never be sent: Gmail refuses its id
 (400), it is over the 10 MB answer limit, or it cannot be read as a mail. (A mail deleted before it could be fetched,
@@ -92,7 +94,7 @@ Every poll that works clears the alarm. Gmail In skips a mail only when it can n
 node's alarm naming the mail ("Skipped mail <id>: ...") until the next poll that works, with a warn line; the mail is
 not sent on `out`.
 
-A failed trigger stops polling until it is reset or deployed. Triggered by hand, a poll runs at once, also during an
+Triggered by hand, a poll runs at once, also during an
 outage, and its caller gets the real error.
 
 Every node says in its description what goes to the error output. A Google error becomes the error record

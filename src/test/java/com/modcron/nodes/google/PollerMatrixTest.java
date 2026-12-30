@@ -96,11 +96,11 @@ class PollerMatrixTest {
     HANDLED,
     /** Cannot reach Google: enabled, no crash, the alarm raised; on recovery it ends, item sent. */
     OUTAGE,
-    /** Stuck: the trigger fails (a crash) after 5 polls; when it clears, it recovers. */
-    STUCK,
+    /** An operator must change something: as an outage, in words that say so. */
+    OPERATOR,
     /**
-     * May need signing in: the alarm at once, the trigger fails after 5 in a row; when it clears,
-     * it recovers and the alarm ends.
+     * The sign-in is refused: the alarm at once, no poll after the 5th, no crash; when it clears,
+     * a reset starts it again and the alarm ends.
      */
     SIGN_IN,
     /** Disabled: nothing happens; after enabling, the item is sent. */
@@ -337,6 +337,11 @@ class PollerMatrixTest {
         if (c.disable) {
           h.enable();
         }
+        if (c.expect == Expect.SIGN_IN) {
+          h.restart(); // it has given up: only a start of the node polls again
+          h.advance(Duration.ZERO);
+          settle(h);
+        }
         for (int i = 0; i < 3; i++) {
           h.advance(Duration.ofMinutes(15)); // past any back-off
           settle(h);
@@ -419,41 +424,41 @@ class PollerMatrixTest {
     List<Case> cases = new ArrayList<>();
     for (String t : List.of("gmail-in", "calendar-in", "drive-in")) {
       cases.add(
-          new Case(t, "cursor call -> 400", Expect.STUCK).cursor(st(400, "INVALID_ARGUMENT")));
+          new Case(t, "cursor call -> 400", Expect.OPERATOR).cursor(st(400, "INVALID_ARGUMENT")));
       cases.add(
           new Case(t, "cursor call -> 401", Expect.SIGN_IN).cursor(st(401, "UNAUTHENTICATED")));
       cases.add(
-          new Case(t, "cursor call -> 403", Expect.SIGN_IN).cursor(st(403, "PERMISSION_DENIED")));
+          new Case(t, "cursor call -> 403", Expect.OPERATOR).cursor(st(403, "PERMISSION_DENIED")));
       cases.add(
           new Case(t, "cursor call -> 403 rateLimitExceeded", Expect.OUTAGE).cursor(rate403()));
       cases.add(
           new Case(
                   t,
                   "cursor call -> 404",
-                  t.equals("gmail-in") ? Expect.HANDLED : Expect.STUCK) // Gmail: resync
+                  t.equals("gmail-in") ? Expect.HANDLED : Expect.OPERATOR) // Gmail: resync
               .cursor(st(404, "NOT_FOUND")));
       cases.add(
           new Case(
                   t,
                   "cursor call -> 410",
-                  t.equals("calendar-in") ? Expect.HANDLED : Expect.STUCK) // Calendar: full sync
+                  t.equals("calendar-in") ? Expect.HANDLED : Expect.OPERATOR) // Calendar: full sync
               .cursor(st(410, "GONE")));
       cases.add(
           new Case(t, "cursor call -> 429", Expect.OUTAGE).cursor(st(429, "RESOURCE_EXHAUSTED")));
       cases.add(new Case(t, "cursor call -> 500", Expect.OUTAGE).cursor(st(500, "INTERNAL")));
       cases.add(new Case(t, "cursor call -> 503", Expect.OUTAGE).cursor(st(503, "UNAVAILABLE")));
       cases.add(
-          new Case(t, "cursor call -> 200 over 10 MB", Expect.STUCK)
+          new Case(t, "cursor call -> 200 over 10 MB", Expect.OUTAGE)
               .cursor(s -> Answer.ok("{\"x\":\"" + BIG + "\"}")));
       cases.add(
-          new Case(t, "cursor call -> 200 not JSON", Expect.STUCK)
+          new Case(t, "cursor call -> 200 not JSON", Expect.OUTAGE)
               .cursor(s -> new Answer(200, "<html>", Map.of("Content-Type", "text/html"))));
       cases.add(new Case(t, "token: NeedsSigningIn", Expect.SIGN_IN).token());
       cases.add(new Case(t, "token: refresh cannot reach Google", Expect.OUTAGE).refresh());
       cases.add(new Case(t, "disabled while item arrives", Expect.DISABLED).disabled());
       // "first run 403" is left out: NodeHarness refuses a trigger that fails before its start
       // returns, which the poll at start can race. The sign-in rows and
-      // aShort403FailsOnceAndTheRestartWaitsSoItRecovers cover it.
+      // a403ForAShortWhileThenHealedEndsEnabledWithTheAlarmClearedAndTheItemSent cover it.
       cases.add(
           new Case(t, "first run 500, then OK", Expect.FIRST_RUN_OUTAGE)
               .start(st(500, "INTERNAL")));
@@ -462,7 +467,7 @@ class PollerMatrixTest {
         new Case("gmail-in", "mail fetch -> 500 (not skipped)", Expect.OUTAGE)
             .item(st(500, "INTERNAL")));
     cases.add(
-        new Case("gmail-in", "mail fetch -> 403", Expect.SIGN_IN)
+        new Case("gmail-in", "mail fetch -> 403", Expect.OPERATOR)
             .item(st(403, "PERMISSION_DENIED")));
     return cases;
   }
@@ -514,40 +519,30 @@ class PollerMatrixTest {
         assertThat(o.alarmAfter()).as(what).isFalse();
         assertThat(o.emitted()).as(what).containsExactly("new1");
       }
-      case STUCK -> {
-        assertThat(d.crashes()).as(what).isEqualTo(1);
-        assertThat(o.pluginAlarmDuring()).as(what).isNull();
+      case OPERATOR -> {
+        assertThat(d.status()).as(what).isEqualTo(NodeStatus.ENABLED);
+        assertThat(d.crashes()).as(what).isZero();
+        assertThat(o.pluginAlarmDuring())
+            .as(what)
+            .matches("(?s)Google (refused access|refuses what this node asks for): .*Still trying.*");
         assertThat(o.emittedDuring()).as(what).isZero();
         assertThat(a.status()).as(what).isEqualTo(NodeStatus.ENABLED);
+        assertThat(o.alarmAfter()).as(what).isFalse();
         assertThat(o.emitted()).as(what).containsExactly("new1");
-        assertThat(o.lines()).as(what).anyMatch(l -> l.contains("5 times in a row"));
       }
       case SIGN_IN -> {
-        // The alarm at once; failed on the 5th poll in a row (one crash), restarted by the engine;
-        // it recovers when the sign-in comes through, and the alarm ends.
-        assertThat(o.pluginAlarmDuring()).as(what).isNotNull();
-        assertThat(d.crashes()).as(what).isEqualTo(1);
-        assertThat(o.emittedDuring()).as(what).isZero();
-        assertThat(o.lines())
+        assertThat(d.status()).as(what).isEqualTo(NodeStatus.ENABLED);
+        assertThat(d.crashes()).as(what).isZero();
+        assertThat(o.pluginAlarmDuring())
             .as(what)
-            .anyMatch(
-                l ->
-                    what.contains("token: NeedsSigningIn")
-                        // nobody has signed the service in: the next step, in these words only
-                        ? l.contains("Google is not signed in yet: open the service")
-                        : l.contains("needs signing in again") || l.contains("refused access"));
+            .startsWith("Polling has stopped: Google refused the sign-in 5 times. Sign the service");
+        assertThat(o.emittedDuring()).as(what).isZero();
         if (what.contains("token: NeedsSigningIn")) {
-          // The words of the alarm and of the stop, whole: no "may need signing in again" in front
-          // of the next step, and one full stop before "Polling has stopped".
-          assertThat(o.lines()).as(what).noneMatch(l -> l.contains("may need signing in again"));
+          // nobody has signed the service in: the next step, in these words only
           assertThat(o.lines())
               .as(what)
-              .anyMatch(
-                  l ->
-                      l.matches(
-                          "(?s).*Google is not signed in yet: open the service '[^']+' in Settings"
-                              + " › Services and press Sign in\\. Polling has stopped; sign in,"
-                              + " then reset or deploy the node\\..*"));
+              .anyMatch(l -> l.contains("Google is not signed in yet: open the service"))
+              .noneMatch(l -> l.contains("may need signing in again"));
         }
         assertThat(a.status()).as(what).isEqualTo(NodeStatus.ENABLED);
         assertThat(o.alarmAfter()).as(what).isFalse();

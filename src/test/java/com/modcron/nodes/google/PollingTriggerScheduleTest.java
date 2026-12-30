@@ -200,13 +200,18 @@ class PollingTriggerScheduleTest {
   /** A poller whose place and error the test sets; it fails while {@code error} is set. */
   static final class Scripted extends PollingTrigger<Every> {
     volatile String at = "place 1";
+    Duration every = Duration.ofMinutes(10); // longer than most waits, so every tick polls
+    int polls;
+
+    /** Thrown by the poll when set, before {@link #error} is looked at. */
+    volatile Exception thrown;
 
     /** Google's status word of the error; null: the poll works. */
     volatile String error = "FAILED_PRECONDITION";
 
     @Override
     Duration interval(Every c) {
-      return Duration.ofMinutes(10); // longer than any back-off, so every tick polls
+      return every;
     }
 
     @Override
@@ -236,7 +241,11 @@ class PollingTriggerScheduleTest {
     }
 
     @Override
-    void poll(TriggerHost<Every> host) throws GoogleException {
+    void poll(TriggerHost<Every> host) throws Exception {
+      polls++;
+      if (thrown != null) {
+        throw thrown;
+      }
       if (error != null) {
         throw new GoogleException(400, error, null, "Request " + System.nanoTime());
       }
@@ -255,52 +264,57 @@ class PollingTriggerScheduleTest {
     assertThat(h.logLines).filteredOn(l -> l.startsWith("warn: Polling Google failed")).hasSize(2);
   }
 
+  /** A trigger's own error is never a reason to stop: the waits grow to a maximum, and stay there. */
   @Test
-  void theSameErrorAtTheSamePlaceFiveTimesFailsTheTriggerAndStopsIt() {
-    var p = new Scripted();
-    var h = new TestHost<>(new Every(60));
-    h.recordFailures = true;
-    for (int i = 1; i < PollingTrigger.GIVE_UP_AFTER; i++) {
-      p.tick(h);
-    }
-    assertThat(h.failures).isEmpty();
-    p.tick(h);
-    assertThat(h.failures)
-        .singleElement()
-        .extracting(Throwable::getMessage)
-        .asString()
-        .startsWith(
-            "Polling Google failed 5 times in a row at place 1 with the same error: Google error"
-                + " 400 FAILED_PRECONDITION: Request")
-        .contains("Polling has stopped; reset or deploy the node to start it again.");
-    p.tick(h); // stopped: no more polls, no second failure
-    assertThat(h.failures).hasSize(1);
+  void eachKindOfTroubleKeepsTryingAtMostItsLongestWaitApart() {
+    java.util.Map<Exception, Duration> longest =
+        java.util.Map.of(
+            new NoAnswer("no line", null), Duration.ofMinutes(1),
+            new GoogleException(503, "UNAVAILABLE", null, "x"), Duration.ofMinutes(15),
+            new IllegalStateException("odd"), Duration.ofMinutes(15),
+            new GoogleException(404, "NOT_FOUND", null, "x"), Duration.ofMinutes(5));
+    longest.forEach(
+        (error, max) -> {
+          var p = new Scripted();
+          p.every = Duration.ofSeconds(5);
+          p.thrown = error;
+          var h = new TestHost<>(new Every(5));
+          h.recordFailures = true;
+          h.clock = Clock.fixed(Instant.EPOCH, ZoneOffset.UTC);
+          Instant last = null;
+          Duration gap = Duration.ZERO;
+          for (int i = 0; i < 2 * 60 * 12; i++) { // 2 hours of ticks
+            int before = p.polls;
+            p.tick(h);
+            if (p.polls > before) {
+              gap = last == null ? gap : Duration.between(last, h.now());
+              last = h.now();
+            }
+            assertThat(h.alarm).as("%s: the alarm stands", error).isNotNull();
+            h.advance(p.every);
+          }
+          assertThat(gap).as("%s: the last wait", error).isBetween(max.minusSeconds(5), max);
+          assertThat(h.failures).isEmpty();
+        });
   }
 
+  /** The alarm names the present cause; one cause, whose words hold a new number, is one alarm. */
   @Test
-  void aSuccessADifferentPlaceOrADifferentErrorStartsTheCountAgain() {
+  void theAlarmOfAnOutageFollowsItsCause() {
     var p = new Scripted();
-    var h = new TestHost<>(new Every(60));
-    h.recordFailures = true;
-    for (int i = 0; i < 4; i++) p.tick(h);
-    p.at = "place 2"; // the place moved on
-    for (int i = 0; i < 4; i++) p.tick(h);
-    p.error = "OUT_OF_RANGE";
-    for (int i = 0; i < 4; i++) p.tick(h);
-    p.error = null; // a success
+    var h = new TestHost<>(new Every(600));
+    p.thrown = new NoAnswer("no line on port 1", null);
     p.tick(h);
-    p.error = "OUT_OF_RANGE";
-    for (int i = 0; i < 4; i++) p.tick(h);
-    assertThat(h.failures).isEmpty();
-    assertThat(h.logLines)
-        .anyMatch(l ->
-            l.startsWith(
-                "warn: Polling Google failed at place 2 (12 in a row, 4 with this error):"
-                    + " Google error 400 OUT_OF_RANGE"));
-    assertThat(h.logLines.getLast())
-        .startsWith(
-            "warn: Polling Google failed at place 2 (4 in a row, 4 with this error): Google error"
-                + " 400 OUT_OF_RANGE");
+    p.thrown = new NoAnswer("no line on port 2", null);
+    p.tick(h);
+    assertThat(h.alarms).hasSize(2).allMatch(a -> a.contains("port 1"));
+    p.thrown = new GoogleException(503, "UNAVAILABLE", null, "x");
+    p.tick(h);
+    assertThat(h.alarm).contains("no usable answer from Google").contains("503");
+    p.thrown = null;
+    p.error = null;
+    p.tick(h);
+    assertThat(h.alarm).isNull();
   }
 
   /**
@@ -325,7 +339,7 @@ class PollingTriggerScheduleTest {
         };
     var uncaught = new java.util.concurrent.atomic.AtomicReference<Throwable>();
     for (int i = 0; i < PollingTrigger.GIVE_UP_AFTER + 1; i++) {
-      p.tick(h); // stuck, then failed: host.fail refuses too
+      p.tick(h);
     }
     Thread t =
         Thread.ofVirtual()

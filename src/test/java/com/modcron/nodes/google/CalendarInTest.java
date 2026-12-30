@@ -212,9 +212,8 @@ class CalendarInTest {
     assertThat(CalendarIn.upcoming(utc, later, la)).isFalse();
   }
 
-  /** The poller rule: the same error at the same place 5 times in a row fails the trigger. */
   @Test
-  void theSameErrorAtTheSameSyncTokenFiveTimesFailsTheTrigger() throws Exception {
+  void aRefusedRequestAtTheSameSyncTokenNeverStopsTheTrigger() throws Exception {
     var h = host(cfg("changes", "from-now", false, 10));
     h.recordFailures = true;
     node.tick(h);
@@ -222,16 +221,18 @@ class CalendarInTest {
         "GET",
         FakeCalendar.EVENTS,
         s -> FakeGoogle.Answer.error(400, "FAILED_PRECONDITION", "later"));
-    for (int i = 0; i < PollingTrigger.GIVE_UP_AFTER; i++) {
+    for (int i = 0; i < 2 * PollingTrigger.GIVE_UP_AFTER; i++) {
       node.tick(h);
+      h.advance(PollingTrigger.MAX_OPERATOR_WAIT);
     }
-    assertThat(h.failures)
-        .singleElement()
-        .extracting(Throwable::getMessage)
-        .asString()
-        .startsWith(
-            "Polling Google failed 5 times in a row at the saved sync token of calendar primary"
-                + " (…sync-0) with the same error: Google error 400 FAILED_PRECONDITION: later");
+    assertThat(h.failures).isEmpty();
+    assertThat(h.alarm).startsWith("Google refuses what this node asks for");
+    assertThat(h.logLines)
+        .anyMatch(
+            l ->
+                l.startsWith(
+                    "warn: Polling Google failed at the saved sync token of calendar primary"
+                        + " (…sync-0) (try 10,"));
   }
 
   @Test

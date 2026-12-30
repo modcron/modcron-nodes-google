@@ -334,7 +334,7 @@ class GmailInTest {
                         + "\"}"));
     node.tick(h);
     assertThat(h.emitted).isEmpty();
-    assertThat(h.alarm).contains("has not reached Google");
+    assertThat(h.alarm).contains("no usable answer from Google").contains("503");
     down.set(false);
     h.advance(java.time.Duration.ofMinutes(15));
     node.tick(h);
@@ -440,7 +440,7 @@ class GmailInTest {
     assertThat(ids(h)).containsExactly(a);
     assertThat(h.logLines).noneMatch(l -> l.contains("Skipped mail"));
     assertThat(h.failures).isEmpty();
-    assertThat(h.alarm).contains("has not reached Google").contains("500");
+    assertThat(h.alarm).contains("no usable answer from Google").contains("500");
     down.set(false);
     node.tick(h);
     assertThat(ids(h)).containsExactly(a, b);
@@ -498,50 +498,35 @@ class GmailInTest {
     assertThat(ids(h)).containsExactly(a);
   }
 
-  /** The poller rule: the same error at the same place 5 times in a row fails the trigger. */
+  /** A refused request used to stop the trigger after 5 polls, for ever, with no alarm. */
   @Test
-  void theSameErrorAtTheSameHistoryIdFiveTimesFailsTheTrigger() throws Exception {
+  void aRefusedRequestNeverStopsTheTriggerAndItGoesOnByItself() throws Exception {
     var h = host(config("INBOX", null, "from-now", false));
     h.recordFailures = true;
     node.tick(h);
-    fake.on(
-        "GET",
-        FakeGmail.P + "/history",
-        s -> FakeGoogle.Answer.error(400, "FAILED_PRECONDITION", "Bad request " + s.query()));
-    for (int i = 0; i < PollingTrigger.GIVE_UP_AFTER; i++) {
-      node.tick(h);
-    }
-    assertThat(h.failures)
-        .singleElement()
-        .extracting(Throwable::getMessage)
-        .asString()
-        .startsWith(
-            "Polling Google failed 5 times in a row at history id 1000 with the same error:"
-                + " Google error 400 FAILED_PRECONDITION: Bad request");
-  }
-
-  /**
-   * "The same error" is the status and code, not the whole text, which may
-   * carry a request id.
-   */
-  @Test
-  void theSameStatusAndCodeWithADifferentRequestIdIsTheSameError() throws Exception {
-    var h = host(config("INBOX", null, "from-now", false));
-    h.recordFailures = true;
-    node.tick(h);
-    var n = new java.util.concurrent.atomic.AtomicInteger();
+    String id = mail.add("a@x.com", "s", "t", "INBOX");
+    var refused = new java.util.concurrent.atomic.AtomicBoolean(true);
+    String answer =
+        "{\"history\":[{\"id\":\"1001\",\"messagesAdded\":[{\"message\":{\"id\":\""
+            + id
+            + "\"}}]}],\"historyId\":\"1001\"}";
     fake.on(
         "GET",
         FakeGmail.P + "/history",
         s ->
-            FakeGoogle.Answer.error(
-                400,
-                "FAILED_PRECONDITION",
-                "Precondition check failed. Request " + n.incrementAndGet()));
-    for (int i = 0; i < PollingTrigger.GIVE_UP_AFTER; i++) {
+            refused.get()
+                ? FakeGoogle.Answer.error(400, "FAILED_PRECONDITION", "Bad request")
+                : FakeGoogle.Answer.ok(answer));
+    for (int i = 0; i < 3 * PollingTrigger.GIVE_UP_AFTER; i++) {
       node.tick(h);
+      assertThat(h.alarm).startsWith("Google refuses what this node asks for").contains("400");
+      h.advance(PollingTrigger.MAX_OPERATOR_WAIT);
     }
-    assertThat(h.failures).hasSize(1);
+    assertThat(h.failures).isEmpty();
+    refused.set(false);
+    node.tick(h);
+    assertThat(h.alarm).isNull();
+    assertThat(ids(h)).containsExactly(id);
   }
 
   /** A stopped trigger's poll ends between two steps, and loses nothing. */
@@ -694,73 +679,41 @@ class GmailInTest {
   }
 
   @Test
-  void duringAnOutageTheWaitGrowsToFifteenMinutesAndNoMore() throws Exception {
-    var down = new java.util.concurrent.atomic.AtomicBoolean();
-    GmailIn n = withOutage(down);
+  void whileGoogleAnswersNotNowTheWaitGrowsToFifteenMinutesAndNoMore() throws Exception {
     var h = host(config("INBOX", null, "from-now", false));
     h.recordFailures = true;
     h.clock =
         java.time.Clock.fixed(
             java.time.Instant.parse("2026-12-03T01:00:00Z"), java.time.ZoneOffset.UTC);
-    n.tick(h);
-    down.set(true);
-    int tries = 0;
-    for (int i = 0; i < 12; i++) { // 2 s, 4 s ... 1024 s: the waits reach the cap
-      n.tick(h);
-      h.advance(java.time.Duration.ofMinutes(15));
-    }
-    tries = (int) h.logLines.stream().filter(l -> l.startsWith("warn: Could not reach")).count();
-    assertThat(tries).isEqualTo(12);
-    assertThat(h.logLines.getLast()).contains("next in about 900 s");
-    n.tick(h); // a try now; the next is 15 minutes (less half an interval) later
-    h.advance(java.time.Duration.ofMinutes(14));
-    n.tick(h);
-    assertThat(h.logLines.stream().filter(l -> l.startsWith("warn: Could not reach"))).hasSize(13);
-    h.advance(java.time.Duration.ofSeconds(30));
-    n.tick(h);
-    assertThat(h.logLines.stream().filter(l -> l.startsWith("warn: Could not reach"))).hasSize(14);
-    assertThat(h.failures).isEmpty();
-  }
-
-  /**
-   * Rule: a refused sign-in never fails the trigger on the first answer (a consent can
-   * take a while at a first sign-in); the alarm is raised at once, and it fails after 5 in a row.
-   */
-  @Test
-  void a401RaisesTheAlarmAtOnceAndFailsTheTriggerAfterFiveInARow() throws Exception {
-    var h = host(config("INBOX", null, "from-now", false));
-    h.recordFailures = true;
     node.tick(h);
     fake.on(
         "GET",
         FakeGmail.P + "/history",
-        s -> FakeGoogle.Answer.error(401, "UNAUTHENTICATED", "Invalid Credentials"));
-    node.tick(h);
-    assertThat(h.failures).isEmpty();
-    assertThat(h.alarm)
-        .isEqualTo(
-            "The service 'acc' may need signing in again: Google error 401 UNAUTHENTICATED:"
-                + " Invalid Credentials");
-    // A fresh token was asked for and tried once before.
-    assertThat(fake.seen("GET", FakeGmail.P + "/history")).hasSize(2);
-    for (int i = 2; i < PollingTrigger.GIVE_UP_AFTER; i++) {
-      node.tick(h); // at the normal interval: no back-off
+        s -> FakeGoogle.Answer.error(503, "UNAVAILABLE", "later"));
+    int tries = 0;
+    for (int i = 0; i < 12; i++) { // 2 s, 4 s ... 1024 s: the waits reach the cap
+      node.tick(h);
+      h.advance(java.time.Duration.ofMinutes(15));
     }
+    tries = (int) h.logLines.stream().filter(l -> l.startsWith("warn: No usable answer")).count();
+    assertThat(tries).isEqualTo(12);
+    assertThat(h.logLines.getLast()).contains("next in about 900 s");
+    node.tick(h); // a try now; the next is 15 minutes (less half an interval) later
+    h.advance(java.time.Duration.ofMinutes(14));
+    node.tick(h);
+    assertThat(h.logLines.stream().filter(l -> l.startsWith("warn: No usable answer"))).hasSize(13);
+    h.advance(java.time.Duration.ofSeconds(30));
+    node.tick(h);
+    assertThat(h.logLines.stream().filter(l -> l.startsWith("warn: No usable answer"))).hasSize(14);
     assertThat(h.failures).isEmpty();
-    node.tick(h);
-    assertThat(h.failures)
-        .singleElement()
-        .extracting(Throwable::getMessage)
-        .isEqualTo(
-            "The service 'acc' needs signing in again: Google error 401 UNAUTHENTICATED: Invalid"
-                + " Credentials. Polling has stopped; sign in, then reset or deploy the node.");
-    int calls = fake.seen("GET", FakeGmail.P + "/history").size();
-    node.tick(h);
-    assertThat(fake.seen("GET", FakeGmail.P + "/history")).hasSize(calls);
   }
 
+  /**
+   * More tries could lock the account, so a refused sign-in ends the polling after 5, without
+   * failing the trigger: Modcron would start a failed one again, which would sign in again.
+   */
   @Test
-  void aSignInProblemThatClearsClearsTheAlarmAndTheCount() throws Exception {
+  void a401RaisesTheAlarmAtOnceAndEndsThePollingAfterFive() throws Exception {
     var h = host(config("INBOX", null, "from-now", false));
     h.recordFailures = true;
     node.tick(h);
@@ -770,20 +723,59 @@ class GmailInTest {
         FakeGmail.P + "/history",
         s ->
             refused.get()
-                ? FakeGoogle.Answer.error(403, "PERMISSION_DENIED", "Insufficient Permission")
+                ? FakeGoogle.Answer.error(401, "UNAUTHENTICATED", "Invalid Credentials")
                 : FakeGoogle.Answer.ok("{\"historyId\":\"" + mail.historyId + "\"}"));
-    for (int i = 1; i < PollingTrigger.GIVE_UP_AFTER; i++) {
-      node.tick(h);
-    }
-    assertThat(h.alarm).startsWith("Google refused access");
-    refused.set(false);
     node.tick(h);
-    assertThat(h.alarm).isNull();
-    refused.set(true);
-    for (int i = 1; i < PollingTrigger.GIVE_UP_AFTER; i++) {
-      node.tick(h);
+    assertThat(h.alarm)
+        .isEqualTo(
+            "The service 'acc' may need signing in again: Google error 401 UNAUTHENTICATED:"
+                + " Invalid Credentials");
+    // A fresh token was asked for and tried once before.
+    assertThat(fake.seen("GET", FakeGmail.P + "/history")).hasSize(2);
+    for (int i = 2; i < PollingTrigger.GIVE_UP_AFTER; i++) {
+      node.tick(h); // at the normal interval: no back-off
     }
-    assertThat(h.failures).isEmpty(); // the count started again
+    assertThat(h.alarm).startsWith("The service 'acc' may need");
+    node.tick(h);
+    String stopped =
+        "Polling has stopped: Google refused the sign-in 5 times. Sign the service 'acc' in again,"
+            + " then reset the node. (Google error 401 UNAUTHENTICATED: Invalid Credentials)";
+    assertThat(h.alarm).isEqualTo(stopped);
+    int calls = fake.seen("GET", FakeGmail.P + "/history").size();
+    h.advance(java.time.Duration.ofHours(1));
+    node.tick(h);
+    assertThat(fake.seen("GET", FakeGmail.P + "/history")).hasSize(calls);
+    assertThat(h.alarm).isEqualTo(stopped);
+    assertThat(h.failures).isEmpty();
+    refused.set(false);
+    node.trigger(h, null); // a poll by hand that works starts the polling again
+    assertThat(h.alarm).isNull();
+    calls = fake.seen("GET", FakeGmail.P + "/history").size();
+    node.tick(h);
+    assertThat(fake.seen("GET", FakeGmail.P + "/history")).hasSizeGreaterThan(calls);
+  }
+
+  /** An outage says nothing of the sign-in; an answer that got past it does. */
+  @Test
+  void anOutageKeepsTheCountOfRefusedSignInsAndAnyOtherAnswerStartsItAgain() throws Exception {
+    var h = host(config("INBOX", null, "from-now", false));
+    h.recordFailures = true;
+    node.tick(h);
+    int[] code = {401};
+    fake.on(
+        "GET",
+        FakeGmail.P + "/history",
+        s -> FakeGoogle.Answer.error(code[0], "X", "answer " + code[0]));
+    for (int next : new int[] {401, 401, 404, 401, 401, 409, 401, 401}) {
+      code[0] = next;
+      node.tick(h);
+      h.advance(PollingTrigger.MAX_OUTAGE_WAIT);
+    }
+    // 404 on the history is a fresh start for Gmail In, so a poll that worked
+    assertThat(h.alarm).startsWith("The service 'acc' may need signing in again");
+    code[0] = 401;
+    node.tick(h);
+    assertThat(h.alarm).startsWith("Polling has stopped");
   }
 
   @Test
@@ -806,7 +798,7 @@ class GmailInTest {
         s -> FakeGoogle.Answer.error(400, "FAILED_PRECONDITION", "Precondition check failed"));
     int cleared = h.alarmsCleared.get();
     n.tick(h); // Google answers, if with an error: the outage is over, and so is its wait
-    assertThat(h.alarm).isNull();
+    assertThat(h.alarm).startsWith("Google refuses what this node asks for");
     assertThat(h.alarmsCleared).hasValue(cleared + 1);
     assertThat(h.logLines).anyMatch(l -> l.startsWith("info: Test node reached Google again"));
     n.tick(h); // no 15-minute wait left over: the next tick polls
@@ -816,7 +808,7 @@ class GmailInTest {
   }
 
   @Test
-  void a403NamesBothCausesInTheAlarmAndTheFailure() throws Exception {
+  void a403NamesBothCausesInTheAlarmAndNeverStopsTheTrigger() throws Exception {
     var h = host(config("INBOX", null, "from-now", false));
     h.recordFailures = true;
     node.tick(h);
@@ -825,19 +817,47 @@ class GmailInTest {
         FakeGmail.P + "/history",
         s -> FakeGoogle.Answer.error(403, "PERMISSION_DENIED", "Insufficient Permission"));
     node.tick(h);
-    String alarm =
-        "Google refused access (Google error 403 PERMISSION_DENIED: Insufficient Permission):"
-            + " the service 'acc' may need signing in again, or the signed-in account has no"
-            + " rights to this mailbox, calendar or folder";
-    assertThat(h.alarm).isEqualTo(alarm);
     assertThat(fake.seen("GET", FakeGmail.P + "/history")).hasSize(2); // once with a fresh token
-    for (int i = 1; i < PollingTrigger.GIVE_UP_AFTER; i++) {
+    String alarm =
+        "Google refused access: give the account of the service 'acc' rights to this mailbox,"
+            + " calendar or folder, or sign it in again. Still trying. (Google error 403"
+            + " PERMISSION_DENIED: Insufficient Permission)";
+    for (int i = 0; i < 2 * PollingTrigger.GIVE_UP_AFTER; i++) {
+      assertThat(h.alarm).isEqualTo(alarm);
+      int calls = fake.seen("GET", FakeGmail.P + "/history").size();
+      h.advance(PollingTrigger.MAX_OPERATOR_WAIT);
       node.tick(h);
+      assertThat(fake.seen("GET", FakeGmail.P + "/history")).hasSizeGreaterThan(calls);
     }
-    assertThat(h.failures)
-        .singleElement()
-        .extracting(Throwable::getMessage)
-        .isEqualTo(alarm + ". Polling has stopped; fix it, then reset or deploy the node.");
+    assertThat(h.failures).isEmpty();
+  }
+
+  /** What Google asks for in Retry-After counts between polls too, up to the longest wait. */
+  @Test
+  void theNextPollWaitsAsLongAsGoogleAsks() throws Exception {
+    var h = host(config("INBOX", null, "from-now", false));
+    node.tick(h);
+    String[] ask = {"600"};
+    fake.on(
+        "GET",
+        FakeGmail.P + "/history",
+        s ->
+            new FakeGoogle.Answer(
+                503, "{\"error\":{\"code\":503}}", java.util.Map.of("Retry-After", ask[0])));
+    h.advance(java.time.Duration.ZERO); // the clock stands still from here
+    node.tick(h);
+    int calls = fake.seen("GET", FakeGmail.P + "/history").size();
+    h.advance(java.time.Duration.ofMinutes(9));
+    node.tick(h);
+    assertThat(fake.seen("GET", FakeGmail.P + "/history")).hasSize(calls);
+    ask[0] = "86400";
+    h.advance(java.time.Duration.ofMinutes(1));
+    node.tick(h);
+    int more = fake.seen("GET", FakeGmail.P + "/history").size();
+    assertThat(more).isGreaterThan(calls);
+    h.advance(PollingTrigger.MAX_OUTAGE_WAIT);
+    node.tick(h);
+    assertThat(fake.seen("GET", FakeGmail.P + "/history")).hasSizeGreaterThan(more);
   }
 
   @Test
@@ -861,42 +881,29 @@ class GmailInTest {
   }
 
   @Test
-  void failuresAreToldApartIntoUnreachableSignInAndStuck() {
+  void failuresAreToldApartByWhoCanEndThem() {
     var unreachable = PollingTrigger.Trouble.UNREACHABLE;
+    var outage = PollingTrigger.Trouble.OUTAGE;
     var signIn = PollingTrigger.Trouble.SIGN_IN;
-    var stuck = PollingTrigger.Trouble.STUCK;
-    assertThat(PollingTrigger.trouble(new GoogleException(401, "UNAUTHENTICATED", null, "x")))
-        .isEqualTo(signIn);
-    assertThat(
-            PollingTrigger.trouble(new GoogleException(403, "PERMISSION_DENIED", "forbidden", "x")))
-        .isEqualTo(signIn);
-    assertThat(PollingTrigger.trouble(new GoogleException(403, "X", "rateLimitExceeded", "x")))
-        .isEqualTo(unreachable);
-    assertThat(PollingTrigger.trouble(new GoogleException(403, "X", "dailyLimitExceeded", "x")))
-        .isEqualTo(unreachable);
-    assertThat(PollingTrigger.trouble(new GoogleException(429, "X", null, "x")))
-        .isEqualTo(unreachable);
-    for (int code : new int[] {502, 503, 504}) {
-      assertThat(PollingTrigger.trouble(new GoogleException(code, "X", null, "x")))
-          .isEqualTo(unreachable);
+    var operator = PollingTrigger.Trouble.OPERATOR_MUST_CHANGE;
+    var codes = new java.util.TreeMap<Integer, PollingTrigger.Trouble>();
+    for (int c : new int[] {304, 408, 409, 423, 425, 429, 500, 502, 503, 504}) {
+      codes.put(c, outage);
     }
-    assertThat(PollingTrigger.trouble(new GoogleException(500, "INTERNAL", null, "x")))
-        .isEqualTo(unreachable);
-    assertThat(PollingTrigger.trouble(new GoogleException(400, "INVALID", null, "x")))
-        .isEqualTo(stuck);
-    assertThat(
-            PollingTrigger.trouble(
-                new com.modcron.node.NodeError(
-                    "Could not connect to Google (nothing was sent): x")))
-        .isEqualTo(unreachable);
-    assertThat(
-            PollingTrigger.trouble(
-                new com.modcron.node.NodeError("The call to Google took longer than 60 s")))
-        .isEqualTo(unreachable);
-    assertThat(
-            PollingTrigger.trouble(
-                new com.modcron.node.NodeError("The answer is larger than 10 MB")))
-        .isEqualTo(stuck);
+    for (int c : new int[] {400, 403, 404, 410, 412}) {
+      codes.put(c, operator);
+    }
+    codes.put(401, signIn);
+    codes.forEach(
+        (code, kind) ->
+            assertThat(PollingTrigger.trouble(new GoogleException(code, "X", null, "x")))
+                .as("status %s", code)
+                .isEqualTo(kind));
+    for (String reason : new String[] {"rateLimitExceeded", "dailyLimitExceeded"}) {
+      assertThat(PollingTrigger.trouble(new GoogleException(403, "X", reason, "x")))
+          .isEqualTo(outage);
+    }
+    assertThat(PollingTrigger.trouble(new NoAnswer("whatever", null))).isEqualTo(unreachable);
     // By type, never by the words (core's NeedsSigningIn).
     assertThat(PollingTrigger.trouble(new com.modcron.node.NeedsSigningIn("acc", "whatever")))
         .isEqualTo(signIn);
@@ -905,10 +912,8 @@ class GmailInTest {
                 new TokenUnavailable(
                     new com.modcron.node.NodeError("Service 'acc' is not signed in: timeout"))))
         .isEqualTo(unreachable);
-    assertThat(
-            PollingTrigger.trouble(
-                new com.modcron.node.NodeError("Service 'acc' is not signed in: invalid_grant")))
-        .isEqualTo(stuck);
-    assertThat(PollingTrigger.trouble(new java.io.IOException("net"))).isEqualTo(stuck);
+    // Not known: never a reason to stop.
+    assertThat(PollingTrigger.trouble(new com.modcron.node.NodeError("odd"))).isEqualTo(outage);
+    assertThat(PollingTrigger.trouble(new IllegalStateException("odd"))).isEqualTo(outage);
   }
 }

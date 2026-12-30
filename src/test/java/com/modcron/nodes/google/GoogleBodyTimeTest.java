@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.sun.net.httpserver.HttpServer;
-import com.modcron.node.NodeError;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.time.Duration;
@@ -79,7 +78,7 @@ class GoogleBodyTimeTest {
     stall = true;
     long t0 = System.nanoTime();
     assertThatThrownBy(() -> client().send(download()))
-        .isInstanceOf(NodeError.class)
+        .isInstanceOf(NoAnswer.class) // so a trigger takes it as "cannot be reached"
         .hasMessageContaining("stopped sending the answer")
         .hasMessageContaining("no more of the answer came for 1 s");
     assertThat((System.nanoTime() - t0) / 1_000_000).isBetween(900L, 6_000L);
