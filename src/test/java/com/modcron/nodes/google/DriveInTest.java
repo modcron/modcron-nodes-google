@@ -11,6 +11,8 @@ import java.util.List;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class DriveInTest {
   FakeGoogle fake;
@@ -20,6 +22,14 @@ class DriveInTest {
   final List<String> changes = new ArrayList<>();
 
   boolean tokenGone;
+
+  /** The status of a refusal. */
+  int refusal = 400;
+
+  /** Not 0: page token 0 is refused once, then answered with this status; others are taken. */
+  int thenAnswers;
+
+  int savedSeen;
 
   /** Refuses the next changes call only. */
   boolean refuseOnce;
@@ -43,7 +53,12 @@ class DriveInTest {
           boolean once = refuseOnce;
           refuseOnce = false;
           if (tokenGone || once || Integer.parseInt(s.q("pageToken")) < goneBefore) {
-            return FakeGoogle.Answer.error(400, "INVALID_ARGUMENT", "Invalid Value");
+            return FakeGoogle.Answer.error(refusal, "REFUSED", "Invalid Value");
+          }
+          if (thenAnswers != 0 && s.q("pageToken").equals("0")) {
+            // the saved page token: refused at first, then this
+            int code = savedSeen++ == 0 ? refusal : thenAnswers;
+            return FakeGoogle.Answer.error(code, "X", "answer " + code);
           }
           if (refused) {
             return FakeGoogle.Answer.error(403, "PERMISSION_DENIED", "No access");
@@ -236,8 +251,10 @@ class DriveInTest {
    * A 400 or 404 that is not about the token used to replace the saved place at once, so what
    * changed until Google answered again was never sent.
    */
-  @Test
-  void aRefusalOfEveryTokenKeepsThePlaceAndLosesNothing() throws Exception {
+  @ParameterizedTest(name = "status {0}")
+  @ValueSource(ints = {400, 404})
+  void aRefusalOfEveryTokenKeepsThePlaceAndLosesNothing(int status) throws Exception {
+    refusal = status;
     var h = new TestHost<>(cfg(null, false));
     h.recordFailures = true;
     node.tick(h);
@@ -245,7 +262,7 @@ class DriveInTest {
     tokenGone = true;
     for (int i = 0; i < 2 * PollingTrigger.GIVE_UP_AFTER; i++) {
       node.tick(h);
-      assertThat(h.alarm).startsWith("Google refuses what this node asks for").contains("400");
+      assertThat(h.alarm).startsWith("Google refuses what this node asks for").contains("" + status);
       changes.add(change("during" + i, "p", false, T1, T1));
       h.advance(PollingTrigger.MAX_OPERATOR_WAIT);
     }
@@ -259,16 +276,46 @@ class DriveInTest {
     assertThat(h.alarm).isNull();
   }
 
-  /** The refusal ends while the new token is tried: the saved one is good, and stays. */
+  /** The refusal ends while the new token is tried: the saved one is good, and its changes go out. */
   @Test
-  void aRefusalThatEndsWhileTheNewTokenIsTriedLosesNothing() throws Exception {
+  void aRefusalThatEndsWhileTheNewTokenIsTriedSendsWhatIsNewSinceTheSavedPlaceOnce()
+      throws Exception {
     var h = new TestHost<>(cfg(null, false));
     node.pollOnce(h);
-    changes.add(change("a", "p", false, T1, T1));
+    for (String id : List.of("a", "b", "c")) { // two pages
+      changes.add(change(id, "p", false, T1, T1));
+    }
     refuseOnce = true;
     node.pollOnce(h);
-    assertThat(got(h)).containsExactly("a:created");
+    assertThat(got(h)).containsExactly("a:created", "b:created", "c:created");
+    assertThat(savedPageToken(h)).isEqualTo("3");
     assertThat(h.logLines).noneMatch(l -> l.contains("starting from now"));
+    changes.add(change("d", "p", false, T1, T1));
+    node.pollOnce(h);
+    assertThat(got(h)).hasSize(4).endsWith("d:created");
+  }
+
+  /** Only a second refusal of the saved token gives it up: any other failure says nothing of it. */
+  @ParameterizedTest(name = "status {0}")
+  @ValueSource(ints = {503, 429, 403, 401, FakeGoogle.Answer.DROPPED})
+  void aFailureOfTheSecondTryOfTheSavedTokenKeepsThePlace(int status) throws Exception {
+    var h = new TestHost<>(cfg(null, false));
+    node.tick(h);
+    changes.add(change("a", "p", false, T1, T1));
+    thenAnswers = status;
+    node.tick(h);
+    assertThat(savedPageToken(h)).isEqualTo("0");
+    assertThat(h.alarm)
+        .contains(status == FakeGoogle.Answer.DROPPED ? "has not reached Google" : "" + status);
+    assertThat(h.logLines).noneMatch(l -> l.contains("starting from now"));
+    thenAnswers = 0;
+    h.advance(PollingTrigger.MAX_OUTAGE_WAIT);
+    node.tick(h);
+    assertThat(got(h)).containsExactly("a:created");
+  }
+
+  private static String savedPageToken(TestHost<?> h) {
+    return h.context(Context.Level.NODE).get(DriveIn.CURSOR).get("pageToken").asString();
   }
 
   @Test

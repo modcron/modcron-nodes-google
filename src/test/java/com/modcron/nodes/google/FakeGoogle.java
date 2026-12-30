@@ -42,6 +42,9 @@ class FakeGoogle implements AutoCloseable {
 
   /** What the fake answers. */
   record Answer(int status, String body, Map<String, String> headers) {
+    /** Not a status: the connection is closed without an answer. */
+    static final int DROPPED = -1;
+
     static Answer ok(String json) {
       return new Answer(200, json, Map.of());
     }
@@ -160,6 +163,10 @@ class FakeGoogle implements AutoCloseable {
           } else if (a == null) {
             seen.add(s);
             a = Answer.error(404, "NOT_FOUND", "No route for " + s.method() + " " + s.path());
+          }
+          if (a.status() == Answer.DROPPED) {
+            ex.close();
+            return;
           }
           byte[] out = a.body().getBytes(StandardCharsets.UTF_8);
           ex.getResponseHeaders().set("Content-Type", "application/json");
