@@ -572,7 +572,7 @@ class AccountChangeTest {
     w.tick();
     assertThat(ids(w.host())).containsExactly("m1");
     assertThat(w.host().alarm).isNull();
-    assertThat(w.host().logLines).noneMatch(l -> l.contains("different account"));
+    assertThat(w.host().logLines).noneMatch(l -> l.contains("starting afresh"));
   }
 
   /** The refusal ends between the account read and the call after it: the account is read again. */
