@@ -7,6 +7,7 @@ import com.modcron.node.Context;
 import com.modcron.node.DraftView;
 import com.modcron.node.Field;
 import com.modcron.node.FieldKind;
+import com.modcron.node.NodeError;
 import com.modcron.node.NodeType;
 import com.modcron.node.Problem;
 import com.modcron.node.TriggerHost;
@@ -35,10 +36,12 @@ import tools.jackson.databind.node.ObjectNode;
             + " sent only with 'Also trashed and removed files' (a removed file has only id,"
             + " change and removed). The first run starts from now: files that are already there"
             + " are not sent. The page token is kept in the node context, so a restart carries on"
-            + " where it stopped. If Google refuses the saved token (it no longer exists) the"
-            + " node starts a new one from now and writes a warning to the node log; changes in"
-            + " between are lost. Starting afresh after a switch of account is the same: it starts"
-            + " from now, and what happened in between is not sent."
+            + " where it stopped. If Google refuses the saved token but takes a new one (the"
+            + " saved one no longer exists), the node starts from now with the new one and writes a"
+            + " warning to the node log; changes in between are lost. If it refuses the new one too"
+            + " (a shared drive out of reach), the saved token stays, and the changes in between are"
+            + " sent once Google answers again. After a switch of account it starts from now too, and"
+            + " what happened in between is not sent."
             + PollingTrigger.FAILURES_HELP
             + PollingTrigger.ACCOUNT_HELP
             + " Can be triggered by hand: runs one poll now, through the same path as a scheduled"
@@ -169,33 +172,30 @@ public class DriveIn extends PollingTrigger<DriveIn.Config> implements TriggerNo
       checkNotStopped();
       JsonNode page;
       try {
-        page =
-            g.json(
-                Req.get(Drive.API + "/changes")
-                    .param("pageToken", token)
-                    .param("pageSize", 100)
-                    .param("includeRemoved", "true")
-                    .param("includeItemsFromAllDrives", "true")
-                    .param("supportsAllDrives", "true")
-                    .param("driveId", scope)
-                    .param("fields", CHANGE_FIELDS));
+        page = page(g, token, scope);
       } catch (GoogleException e) {
-        // A 400 or 404 may mean the page token is no longer valid: start again from now, once. If
-        // a fresh token fails the same way, the error is not about the token (a lost shared
-        // drive, a bad request): starting again at every poll would drop every change in between,
-        // so it is thrown, to fail the trigger if it persists.
-        if ((e.code() == 400 || e.code() == 404) && !cursor.path("fresh").asBoolean(false)) {
+        if (e.code() != 400 && e.code() != 404) {
+          throw e;
+        }
+        // The page token may be no longer valid, or something else is wrong (a shared drive out of
+        // reach, a proxy's 404), which can pass: then the place must stay, or every change in
+        // between is lost. It is the token only if a new one is taken and this one still is not.
+        String fresh = startToken(g, scope);
+        page(g, fresh, scope);
+        try {
+          page = page(g, token, scope);
+        } catch (GoogleException still) {
+          if (still.code() != 400 && still.code() != 404) {
+            throw still;
+          }
           host.log()
               .warn(
                   "Drive no longer accepts the page token ("
-                      + Why.of(e)
+                      + Why.of(still)
                       + "): starting from now");
-          ObjectNode n = save(ctx, startToken(g, scope), scope);
-          n.put("fresh", true);
-          ctx.set(CURSOR, n);
+          save(ctx, fresh, scope);
           return;
         }
-        throw e;
       }
       // The changes of this page already sent, if the place was not saved last time (the context
       // was full): they are not sent again.
@@ -226,6 +226,18 @@ public class DriveIn extends PollingTrigger<DriveIn.Config> implements TriggerNo
       sentChanges = null;
       token = next;
     }
+  }
+
+  private static JsonNode page(GoogleClient g, String token, String scope) throws NodeError {
+    return g.json(
+        Req.get(Drive.API + "/changes")
+            .param("pageToken", token)
+            .param("pageSize", 100)
+            .param("includeRemoved", "true")
+            .param("includeItemsFromAllDrives", "true")
+            .param("supportsAllDrives", "true")
+            .param("driveId", scope)
+            .param("fields", CHANGE_FIELDS));
   }
 
   private static String startToken(GoogleClient g, String scope) throws Exception {
@@ -289,12 +301,10 @@ public class DriveIn extends PollingTrigger<DriveIn.Config> implements TriggerNo
     }
   }
 
-  /** Saves the place, and returns what was saved. A page read with it clears "fresh". */
-  private static ObjectNode save(Context ctx, String pageToken, String scope) {
+  private static void save(Context ctx, String pageToken, String scope) {
     ObjectNode n = Support.obj();
     n.put("pageToken", pageToken);
     n.put("driveId", scope);
     ctx.set(CURSOR, n);
-    return n;
   }
 }

@@ -188,12 +188,14 @@ class PollerMatrixTest {
     return s -> Answer.error(code, status, "status " + code);
   }
 
-  static Function<FakeGoogle.Seen, Answer> rate403() {
+  static Function<FakeGoogle.Seen, Answer> because403(String reason) {
     return s ->
         Answer.status(
             403,
             "{\"error\":{\"code\":403,\"message\":\"slow down\","
-                + "\"errors\":[{\"reason\":\"rateLimitExceeded\"}]}}");
+                + "\"errors\":[{\"reason\":\""
+                + reason
+                + "\"}]}}");
   }
 
   static final String BIG = "x".repeat(11_000_000);
@@ -430,7 +432,15 @@ class PollerMatrixTest {
       cases.add(
           new Case(t, "cursor call -> 403", Expect.OPERATOR).cursor(st(403, "PERMISSION_DENIED")));
       cases.add(
-          new Case(t, "cursor call -> 403 rateLimitExceeded", Expect.OUTAGE).cursor(rate403()));
+          new Case(t, "cursor call -> 403 rateLimitExceeded", Expect.OUTAGE)
+              .cursor(because403("rateLimitExceeded")));
+      cases.add(
+          new Case(t, "cursor call -> 403 quotaExceeded", Expect.OUTAGE)
+              .cursor(because403("quotaExceeded")));
+      cases.add(
+          new Case(t, "cursor call -> 403, a web page", Expect.OPERATOR)
+              .cursor(
+                  s -> new Answer(403, "<html>No</html>", Map.of("Content-Type", "text/html"))));
       cases.add(
           new Case(
                   t,

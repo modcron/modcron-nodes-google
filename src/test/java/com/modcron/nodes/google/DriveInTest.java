@@ -20,6 +20,12 @@ class DriveInTest {
   final List<String> changes = new ArrayList<>();
 
   boolean tokenGone;
+
+  /** Refuses the next changes call only. */
+  boolean refuseOnce;
+
+  /** Page tokens below this one are refused. */
+  int goneBefore;
   volatile boolean refused;
 
   @BeforeEach
@@ -34,7 +40,9 @@ class DriveInTest {
         "GET",
         "/drive/v3/changes",
         s -> {
-          if (tokenGone) {
+          boolean once = refuseOnce;
+          refuseOnce = false;
+          if (tokenGone || once || Integer.parseInt(s.q("pageToken")) < goneBefore) {
             return FakeGoogle.Answer.error(400, "INVALID_ARGUMENT", "Invalid Value");
           }
           if (refused) {
@@ -211,13 +219,12 @@ class DriveInTest {
   }
 
   @Test
-  void aRefusedTokenStartsAgainFromNow() throws Exception {
+  void aTokenGoogleNoLongerTakesStartsAgainFromNow() throws Exception {
     var h = new TestHost<>(cfg(null, false));
     node.pollOnce(h);
     changes.add(change("lost", "p", false, T1, T1));
-    tokenGone = true;
+    goneBefore = 1; // page token 0 is refused, a new one is taken
     node.pollOnce(h);
-    tokenGone = false;
     assertThat(h.emitted).isEmpty();
     assertThat(h.logLines).anyMatch(l -> l.contains("starting from now"));
     changes.add(change("next", "p", false, T1, T1));
@@ -225,35 +232,43 @@ class DriveInTest {
     assertThat(got(h)).containsExactly("next:created");
   }
 
-  /** A 400 or 404 that persists used to start again from now at every poll. */
+  /**
+   * A 400 or 404 that is not about the token used to replace the saved place at once, so what
+   * changed until Google answered again was never sent.
+   */
   @Test
-  void aRefusedTokenStartsAgainOnceThenTheAlarmStandsWhileTheErrorPersists() throws Exception {
+  void aRefusalOfEveryTokenKeepsThePlaceAndLosesNothing() throws Exception {
     var h = new TestHost<>(cfg(null, false));
     h.recordFailures = true;
     node.tick(h);
-    tokenGone = true; // and it stays so: the error is not about the token
-    node.tick(h);
-    assertThat(h.logLines.stream().filter(l -> l.contains("starting from now"))).hasSize(1);
-    String fresh =
-        h.context(com.modcron.node.Context.Level.NODE)
-            .get(DriveIn.CURSOR)
-            .get("pageToken")
-            .asString();
+    changes.add(change("before", "p", false, T1, T1));
+    tokenGone = true;
     for (int i = 0; i < 2 * PollingTrigger.GIVE_UP_AFTER; i++) {
       node.tick(h);
+      assertThat(h.alarm).startsWith("Google refuses what this node asks for").contains("400");
+      changes.add(change("during" + i, "p", false, T1, T1));
       h.advance(PollingTrigger.MAX_OPERATOR_WAIT);
     }
-    assertThat(h.logLines.stream().filter(l -> l.contains("starting from now"))).hasSize(1);
-    assertThat(
-            h.context(com.modcron.node.Context.Level.NODE)
-                .get(DriveIn.CURSOR)
-                .get("pageToken")
-                .asString())
-        .isEqualTo(fresh);
-    assertThat(h.failures).isEmpty();
-    assertThat(h.alarm).startsWith("Google refuses what this node asks for").contains("400");
+    assertThat(h.logLines).noneMatch(l -> l.contains("starting from now"));
     assertThat(h.logLines)
-        .anyMatch(l -> l.startsWith("warn: Polling Google failed at page token " + fresh));
+        .anyMatch(l -> l.startsWith("warn: Polling Google failed at page token 0 "));
+    assertThat(h.failures).isEmpty();
+    tokenGone = false;
+    node.tick(h);
+    assertThat(got(h)).hasSize(11).startsWith("before:created", "during0:created");
+    assertThat(h.alarm).isNull();
+  }
+
+  /** The refusal ends while the new token is tried: the saved one is good, and stays. */
+  @Test
+  void aRefusalThatEndsWhileTheNewTokenIsTriedLosesNothing() throws Exception {
+    var h = new TestHost<>(cfg(null, false));
+    node.pollOnce(h);
+    changes.add(change("a", "p", false, T1, T1));
+    refuseOnce = true;
+    node.pollOnce(h);
+    assertThat(got(h)).containsExactly("a:created");
+    assertThat(h.logLines).noneMatch(l -> l.contains("starting from now"));
   }
 
   @Test
