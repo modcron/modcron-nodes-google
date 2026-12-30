@@ -12,6 +12,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 class DriveInTest {
@@ -31,6 +32,9 @@ class DriveInTest {
 
   int savedSeen;
 
+  /** No new page token is given either. */
+  boolean noNewToken;
+
   /** Refuses the next changes call only. */
   boolean refuseOnce;
 
@@ -45,7 +49,10 @@ class DriveInTest {
     fake.on(
         "GET",
         "/drive/v3/changes/startPageToken",
-        s -> FakeGoogle.Answer.ok("{\"startPageToken\":\"" + changes.size() + "\"}"));
+        s ->
+            noNewToken
+                ? FakeGoogle.Answer.error(404, "NOT_FOUND", "Shared drive not found")
+                : FakeGoogle.Answer.ok("{\"startPageToken\":\"" + changes.size() + "\"}"));
     fake.on(
         "GET",
         "/drive/v3/changes",
@@ -251,15 +258,17 @@ class DriveInTest {
    * A 400 or 404 that is not about the token used to replace the saved place at once, so what
    * changed until Google answered again was never sent.
    */
-  @ParameterizedTest(name = "status {0}")
-  @ValueSource(ints = {400, 404})
-  void aRefusalOfEveryTokenKeepsThePlaceAndLosesNothing(int status) throws Exception {
+  @ParameterizedTest(name = "status {0}, no new token either: {1}")
+  @CsvSource({"400, false", "404, false", "404, true"})
+  void aRefusalOfEveryTokenKeepsThePlaceAndLosesNothing(int status, boolean noNew)
+      throws Exception {
     refusal = status;
     var h = new TestHost<>(cfg(null, false));
     h.recordFailures = true;
     node.tick(h);
     changes.add(change("before", "p", false, T1, T1));
     tokenGone = true;
+    noNewToken = noNew;
     for (int i = 0; i < 2 * PollingTrigger.GIVE_UP_AFTER; i++) {
       node.tick(h);
       assertThat(h.alarm).startsWith("Google refuses what this node asks for").contains("" + status);
@@ -271,6 +280,7 @@ class DriveInTest {
         .anyMatch(l -> l.startsWith("warn: Polling Google failed at page token 0 "));
     assertThat(h.failures).isEmpty();
     tokenGone = false;
+    noNewToken = false;
     node.tick(h);
     assertThat(got(h)).hasSize(11).startsWith("before:created", "during0:created");
     assertThat(h.alarm).isNull();
