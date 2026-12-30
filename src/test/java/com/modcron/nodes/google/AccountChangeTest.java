@@ -211,7 +211,7 @@ class AccountChangeTest {
     int before = calls(HISTORY);
     node.tick(h);
     assertThat(calls(HISTORY)).isEqualTo(before); // no call with the place
-    assertThat(h.alarm).contains("has not reached Google since");
+    assertThat(h.alarm).contains("no usable answer from Google since");
     assertThat(cursor(h).path("historyId").asString()).isEqualTo("1000"); // kept, not used
     assertThat(h.failures).isEmpty();
   }
@@ -457,7 +457,7 @@ class AccountChangeTest {
     int before = calls(FakeCalendar.EVENTS);
     node.tick(h);
     assertThat(calls(FakeCalendar.EVENTS)).isEqualTo(before); // the place is not used
-    assertThat(h.alarm).contains("has not reached Google since"); // an outage
+    assertThat(h.alarm).contains("no usable answer from Google since"); // an outage
     assertThat(h.context(Context.Level.NODE).get(CalendarIn.CURSOR)).isEqualTo(placeOfA);
     assertThat(account(h)).isEqualTo("account-a");
     assertThat(h.logLines)
