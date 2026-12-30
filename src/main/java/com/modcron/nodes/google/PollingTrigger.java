@@ -78,10 +78,10 @@ abstract class PollingTrigger<C extends Record> implements TriggerNode<C>, Trigg
           + " its access) nothing is asked of Google, the alarm says to sign in, and the trigger"
           + " goes on by itself after that. A sign-in that Google"
           + " refuses (401 with a fresh token too) is tried 5 times with the same access token, spread"
-          + " over 16 intervals and 331 s (21 min 31 s at 60 s); then the trigger makes no more calls"
+          + " over 16 intervals and 331 seconds (about 21 minutes with 60 seconds); then the trigger makes no more calls"
           + " with it, as more tries could lock the account, and the alarm stays. A new access token is"
           + " tried once, so after a new sign-in the trigger goes on by itself, and a token that the"
-          + " server renews costs one more try. At an interval of 150 s or more it does not stop: it"
+          + " server renews costs one more try. At an interval of 150 seconds or more it does not stop: it"
           + " tries at every interval, and the alarm says so. If the node's context"
           + " is full and the saved place cannot be written, the alarm says so, the place stays where"
           + " it was, and the next poll tries again; what was already sent is not sent again while"
@@ -856,7 +856,7 @@ abstract class PollingTrigger<C extends Record> implements TriggerNode<C>, Trigg
                   + Math.max(GIVE_UP_AFTER, signInsRefused + 1)
                   + " before the trigger stops polling, next in about "
                   + wait.toSeconds()
-                  + " s)");
+                  + " seconds)");
       return;
     }
     // Not host.fail: Modcron starts a failed trigger again by itself, several times, which would
@@ -912,7 +912,7 @@ abstract class PollingTrigger<C extends Record> implements TriggerNode<C>, Trigg
                 + (unreachableTries + outageTries)
                 + ", next in about "
                 + Math.max(wait.toSeconds(), every.toSeconds())
-                + " s): "
+                + " seconds): "
                 + Why.of(e));
     waitAfter(began, wait, every);
   }
@@ -948,7 +948,7 @@ abstract class PollingTrigger<C extends Record> implements TriggerNode<C>, Trigg
                 + operatorTries
                 + ", next in about "
                 + Math.max(wait.toSeconds(), every.toSeconds())
-                + " s): "
+                + " seconds): "
                 + Why.of(e));
     waitAfter(began, wait, every);
   }

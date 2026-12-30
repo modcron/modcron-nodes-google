@@ -783,7 +783,7 @@ class GmailInTest {
     }
     tries = (int) h.logLines.stream().filter(l -> l.startsWith("warn: No usable answer")).count();
     assertThat(tries).isEqualTo(12);
-    assertThat(h.logLines.getLast()).contains("next in about 900 s");
+    assertThat(h.logLines.getLast()).contains("next in about 900 seconds");
     node.tick(h); // a try now; the next is 15 minutes (less half an interval) later
     h.advance(java.time.Duration.ofMinutes(14));
     node.tick(h);

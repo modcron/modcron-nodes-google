@@ -6,8 +6,8 @@ import java.time.Duration;
 /**
  * How long a trigger goes on trying while its sign-in is refused.
  *
- * <p><b>The span and the 150 s line are the released versions' behaviour (the engine's restart
- * schedule), kept so that no update gives up sooner; they are not chosen values.</b> Those versions
+ * <p><b>The span and the 150 s line are the released versions' behaviour (when the engine
+ * started it again), kept so that no update gives up sooner; they are not chosen values.</b> Those versions
  * failed the node at the fifth refusal; the engine started it again after 1 s, 30 s and 5 min, and
  * no more after the fourth failure in a row: four runs of four intervals, and 331 s. A run of 10
  * min or more made the engine forget the failures before it, so from 150 s on there was no end.
