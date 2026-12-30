@@ -78,7 +78,7 @@ abstract class PollingTrigger<C extends Record> implements TriggerNode<C>, Trigg
           + " is full and the saved place cannot be written, the alarm says so, the place stays where"
           + " it was, and the next poll tries again; what was already sent is not sent again while"
           + " the node runs."
-          + " If the flow is backed up, the server makes the poll wait for room or refuses a"
+          + " If the flow has no room, the server makes the poll wait for room or refuses a"
           + " message; a refusal is told: the alarm says so, the place stays where it was, and the next"
           + " poll tries again. Either way nothing"
           + " is lost.";

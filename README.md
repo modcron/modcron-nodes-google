@@ -60,7 +60,7 @@ calendar, signed in as an account with no primary calendar), it may be another a
 with the info line and the alarm as for a switch ("… → an account that cannot be read"), and the check is off after
 that. Gmail and Calendar give an address, which can change (a renamed account): the trigger then starts afresh once.
 
-Only a refused sign-in stops a trigger. After any other failed poll it keeps its saved place, skips nothing, keeps the
+Only a refused sign-in ends a trigger's polling. After any other failed poll it keeps its saved place, skips nothing, keeps the
 node's alarm raised and tries again for ever, after 2, 4, 8 ... seconds up to a longest wait, skipping the scheduled polls
 in between (an interval longer than the wait wins). It goes on by itself once the trouble is over. Every try has a warn
 line.
@@ -73,7 +73,7 @@ line.
 | **The sign-in is refused**: 401 with a fresh token too, or the service is not signed in | the normal interval, 5 times; then the trigger **stops polling** | "The service 'x' may need signing in again: ...", then "Polling has stopped: Google refused the sign-in 5 times. Sign the service 'x' in again, then reset the node." |
 
 More tries of a refused sign-in could lock the account. An outage in between does not start the count of 5 again; a poll
-that works does, and so does an answer that got past the sign-in. After the stop the node is still shown as enabled, and
+that works does, and so does an answer that got past the sign-in. After it stops polling the node still shows as Enabled, and
 its alarm stays. Sign the service in, then reset the node; a changed deploy, a disable and enable, a server restart or a
 poll by hand that works start it again too. An outage has one error line in the node log when it begins or its cause
 changes, and one info line when it ends ("... reached Google again after 42 minutes").
