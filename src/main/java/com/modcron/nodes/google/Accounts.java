@@ -41,7 +41,7 @@ final class Accounts {
 
   /** What a node says of a Google service nobody has signed in (yet, or any more). */
   static String notSignedIn(String service) {
-    return "Google is not signed in yet: open the service '"
+    return "Google is not signed in: open the service '"
         + service
         + "' in Settings › Services and press Sign in.";
   }

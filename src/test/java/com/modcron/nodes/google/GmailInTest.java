@@ -906,11 +906,11 @@ class GmailInTest {
       node.tick(h);
       assertThat(h.alarm)
           .isEqualTo(
-              "Google is not signed in yet: open the service 'acc' in Settings › Services and press"
+              "Google is not signed in: open the service 'acc' in Settings › Services and press"
                   + " Sign in. The trigger goes on by itself after that.");
     }
     assertThat(fake.seen).hasSize(asked);
-    assertThat(h.logLines.stream().filter(l -> l.startsWith("warn: Google is not signed in yet")))
+    assertThat(h.logLines.stream().filter(l -> l.startsWith("warn: Google is not signed in")))
         .hasSize(1);
     fake.signedOut = false;
     node.tick(h); // the next poll, with no reset
@@ -936,7 +936,7 @@ class GmailInTest {
     for (int i = 0; i < PollingTrigger.GIVE_UP_AFTER; i++) {
       node.tick(h);
     }
-    assertThat(h.alarm).startsWith("Google is not signed in yet");
+    assertThat(h.alarm).startsWith("Google is not signed in");
     fake.signedOut = false;
     node.tick(h); // the 5th refusal
     assertThat(h.alarm).startsWith("Polling has stopped: Google refused the sign-in 5 times.");
@@ -956,7 +956,7 @@ class GmailInTest {
     fake.signedOut = true;
     h.advance(PollingTrigger.MAX_OUTAGE_WAIT);
     node.tick(h);
-    assertThat(h.alarm).startsWith("Google is not signed in yet");
+    assertThat(h.alarm).startsWith("Google is not signed in");
     assertThat(h.logLines).noneMatch(l -> l.contains("reached Google again"));
     fake.signedOut = false;
     code[0] = 0;

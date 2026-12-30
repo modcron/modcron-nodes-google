@@ -234,7 +234,7 @@ class AccountChangeTest {
     h.signedOut = true;
     org.assertj.core.api.Assertions.assertThatThrownBy(() -> Accounts.tokens(h, "acc").accessToken())
         .isInstanceOf(com.modcron.node.NeedsSigningIn.class)
-        .hasMessage("Google is not signed in yet: open the service 'acc' in Settings › Services and press Sign in.");
+        .hasMessage("Google is not signed in: open the service 'acc' in Settings › Services and press Sign in.");
   }
 
   @Test

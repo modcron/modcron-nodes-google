@@ -558,7 +558,7 @@ class PollerMatrixTest {
         assertThat(d.crashes()).as(what).isZero();
         assertThat(o.pluginAlarmDuring())
             .as(what)
-            .startsWith("Google is not signed in yet: open the service")
+            .startsWith("Google is not signed in: open the service")
             .endsWith("The trigger goes on by itself after that.");
         assertThat(o.emittedDuring()).as(what).isZero();
         assertThat(o.lines()).as(what).noneMatch(l -> l.contains("may need signing in again"));
