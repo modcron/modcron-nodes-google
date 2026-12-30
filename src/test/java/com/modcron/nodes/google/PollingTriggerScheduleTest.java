@@ -52,6 +52,9 @@ class PollingTriggerScheduleTest {
     }
 
     @Override
+    void callWithoutPlace(TriggerHost<Every> host, GoogleClient g) {}
+
+    @Override
     String service(Every c) {
 
       return "acc";
@@ -138,6 +141,9 @@ class PollingTriggerScheduleTest {
           String readAccount(GoogleClient g) {
             return "account-a";
           }
+
+          @Override
+          void callWithoutPlace(TriggerHost<Every> host, GoogleClient g) {}
 
           @Override
           String service(Every c) {
@@ -228,6 +234,9 @@ class PollingTriggerScheduleTest {
     String readAccount(GoogleClient g) {
       return "account-a";
     }
+
+    @Override
+    void callWithoutPlace(TriggerHost<Every> host, GoogleClient g) {}
 
     @Override
     String service(Every c) {

@@ -58,10 +58,11 @@ the account cannot be read: the check is off for that token, the place is used a
 (info). If an account had been recorded and the new token's cannot be read (for example Calendar In on another
 calendar, signed in as an account with no primary calendar), it may be another account: the place is dropped once,
 with the info line and the alarm as for a switch ("… → an account that cannot be read"), and the check is off after
-that. Gmail and Calendar give an address, which can change (a renamed account): the trigger then starts afresh once.
+that. It is dropped only if Google takes another call with that token, one that does not use the place. If Google
+refuses that call too, it refuses more than the account: the poll fails, and the place stays. Gmail and Calendar give an address, which can change (a renamed account): the trigger then starts afresh once.
 
-Only a refused sign-in ends a trigger's polling. After any other failed poll it keeps its saved place, skips nothing, keeps the
-node's alarm raised and tries again for ever, after 2, 4, 8 ... seconds up to a longest wait, skipping the scheduled polls
+Only a refused sign-in ends a trigger's polling. After any other failed poll it keeps its saved place, so that
+what came in meanwhile is sent when a poll works again, keeps the node's alarm raised and tries again for ever, after 2, 4, 8 ... seconds up to a longest wait, skipping the scheduled polls
 in between (an interval longer than the wait wins). It goes on by itself once the trouble is over. Every try has a warn
 line.
 

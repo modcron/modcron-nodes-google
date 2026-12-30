@@ -183,6 +183,11 @@ public class CalendarIn extends PollingTrigger<CalendarIn.Config>
   }
 
   @Override
+  void callWithoutPlace(TriggerHost<Config> host, GoogleClient g) throws Exception {
+    g.json(Req.get(url(host.config())).param("maxResults", 1).param("fields", "kind"));
+  }
+
+  @Override
   List<String> placeKeys() {
     return List.of(CURSOR, RECENT);
   }

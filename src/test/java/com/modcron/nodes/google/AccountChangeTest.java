@@ -397,6 +397,125 @@ class AccountChangeTest {
     assertThat(h.failures).isEmpty();
   }
 
+  /** One trigger with its fake: something new can happen, and what was sent is told by its id. */
+  record Watched(PollingTrigger<?> node, TestHost<?> host, String cursor, Runnable change) {
+    @SuppressWarnings("unchecked")
+    void tick() {
+      ((PollingTrigger<Record>) node).tick((TestHost<Record>) host);
+    }
+
+    Watched startedAgain(PollingTrigger<?> fresh) {
+      return new Watched(fresh, host, cursor, change);
+    }
+
+    JsonNode place() {
+      return host.context(Context.Level.NODE).get(cursor).deepCopy();
+    }
+  }
+
+  PollingTrigger<?> trigger(String which) {
+    return switch (which) {
+      case "gmail" -> new GmailIn(fake.source());
+      case "calendar" -> new CalendarIn(fake.source());
+      default -> new DriveIn(fake.source());
+    };
+  }
+
+  Watched watched(String which) throws Exception {
+    switch (which) {
+      case "gmail" -> {
+        return new Watched(
+            trigger(which),
+            host("from-now"),
+            GmailIn.CURSOR,
+            () -> mail.add("a@x.com", "new", "t", "INBOX"));
+      }
+      case "calendar" -> {
+        var cal = new FakeCalendar(fake);
+        var h =
+            new TestHost<>(
+                new CalendarIn.Config("acc", "primary", "changes", 10, 60, "from-now", false));
+        return new Watched(
+            trigger(which), h, CalendarIn.CURSOR, () -> cal.put("m1", "new", "2026-12-10T10:00:00Z"));
+      }
+      default -> {
+        int[] changes = {0};
+        fake.on(
+            "GET",
+            "/drive/v3/changes/startPageToken",
+            s -> FakeGoogle.Answer.ok("{\"startPageToken\":\"" + changes[0] + "\"}"));
+        fake.on(
+            "GET",
+            "/drive/v3/changes",
+            s ->
+                FakeGoogle.Answer.ok(
+                    "{\"newStartPageToken\":\""
+                        + changes[0]
+                        + "\",\"changes\":["
+                        + (Integer.parseInt(s.q("pageToken")) < changes[0]
+                            ? "{\"fileId\":\"m1\",\"file\":{\"id\":\"m1\",\"parents\":[\"p\"]}}"
+                            : "")
+                        + "]}"));
+        var h = new TestHost<>(new DriveIn.Config("acc", null, null, false, 60));
+        return new Watched(trigger(which), h, DriveIn.CURSOR, () -> changes[0]++);
+      }
+    }
+  }
+
+  /**
+   * Google refusing every call was taken for an account that cannot be read: the place was dropped,
+   * and what came in until Google answered again was never sent.
+   */
+  @org.junit.jupiter.params.ParameterizedTest(name = "{0}, {1}, {2}")
+  @org.junit.jupiter.params.provider.CsvSource({
+    "gmail, 403, a new token", "gmail, 404, a new token", "gmail, 403, a restart",
+    "calendar, 403, a new token", "calendar, 404, a new token", "calendar, 403, a restart",
+    "drive, 403, a new token", "drive, 404, a new token", "drive, 403, a restart"
+  })
+  void whileGoogleRefusesEveryCallThePlaceStaysAndNothingIsLost(
+      String which, int status, String then) throws Exception {
+    var w = watched(which);
+    w.host().recordFailures = true;
+    w.tick(); // the first run
+    JsonNode place = w.place();
+    w.change().run();
+    fake.refuseWith = status;
+    fake.refuseNext = Integer.MAX_VALUE;
+    if (then.equals("a restart")) {
+      w = w.startedAgain(trigger(which));
+    } else {
+      fake.token = "test-token-2"; // the server renewed it: the account is read again
+    }
+    for (int i = 0; i < 3; i++) {
+      w.tick();
+      assertThat(w.place()).isEqualTo(place);
+      assertThat(account(w.host())).isEqualTo("account-a");
+      assertThat(w.host().alarm).startsWith("Google refuse").contains("" + status);
+      w.host().advance(PollingTrigger.MAX_OPERATOR_WAIT);
+    }
+    fake.refuseNext = 0;
+    w.tick();
+    assertThat(ids(w.host())).containsExactly("m1");
+    assertThat(w.host().alarm).isNull();
+    assertThat(w.host().logLines)
+        .noneMatch(l -> l.contains("different account") || l.contains("Cannot read"));
+  }
+
+  /** The refusal ends between the account read and the call after it: the account is read again. */
+  @org.junit.jupiter.params.ParameterizedTest
+  @org.junit.jupiter.params.provider.ValueSource(strings = {"gmail", "calendar", "drive"})
+  void aRefusalThatEndsWithTheAccountReadLosesNothing(String which) throws Exception {
+    var w = watched(which);
+    w.tick();
+    w.change().run();
+    fake.token = "test-token-2";
+    fake.refuseNext = 1;
+    w.tick();
+    assertThat(ids(w.host())).containsExactly("m1");
+    assertThat(w.host().alarm).isNull();
+    assertThat(account(w.host())).isEqualTo("account-a");
+  }
+
   @Test
   void aSourceThatCannotSignWithTheGivenTokenIsRefusedBeforeAnyCall() throws Exception {
     // A source with only the older methods would sign with its own (unchecked) token: refused.

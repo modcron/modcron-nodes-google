@@ -175,6 +175,12 @@ public class GmailIn extends PollingTrigger<GmailIn.Config> implements TriggerNo
     return g.json(Req.get(Gmail.API + "/profile")).path("emailAddress").asString("");
   }
 
+  /** The account read itself: a first run starts with the same call. */
+  @Override
+  void callWithoutPlace(TriggerHost<Config> host, GoogleClient g) throws Exception {
+    g.json(Req.get(Gmail.API + "/profile"));
+  }
+
   @Override
   List<String> placeKeys() {
     return List.of(CURSOR, RECENT, PENDING);

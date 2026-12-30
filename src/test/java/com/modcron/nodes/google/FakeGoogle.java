@@ -99,6 +99,11 @@ class FakeGoogle implements AutoCloseable {
   /** The token {@link #client} signs with; a new sign-in gives a new one. */
   volatile String token = "test-token";
 
+  /** So many of the next calls, whatever they are, are refused with {@link #refuseWith}. */
+  volatile int refuseNext;
+
+  volatile int refuseWith = 403;
+
   /** The account look-ups answered by the fake itself. */
   final List<Seen> accountLookups = new CopyOnWriteArrayList<>();
 
@@ -139,7 +144,11 @@ class FakeGoogle implements AutoCloseable {
                   body,
                   ex.getRequestURI().getRawPath());
           Answer a = null;
-          for (int i = routes.size() - 1; i >= 0; i--) {
+          if (refuseNext > 0) {
+            refuseNext--;
+            a = Answer.error(refuseWith, "REFUSED", "No");
+          }
+          for (int i = routes.size() - 1; a == null && i >= 0; i--) {
             Route r = routes.get(i);
             if (r.method().equals(s.method()) && r.path().matcher(s.path()).matches()) {
               seen.add(s);

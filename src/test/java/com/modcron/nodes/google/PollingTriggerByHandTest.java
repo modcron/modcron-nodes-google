@@ -48,6 +48,9 @@ class PollingTriggerByHandTest {
     }
 
     @Override
+    void callWithoutPlace(TriggerHost<NoConfig> host, GoogleClient g) {}
+
+    @Override
     String service(NoConfig c) {
 
       return "acc";

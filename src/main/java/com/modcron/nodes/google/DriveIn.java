@@ -126,6 +126,15 @@ public class DriveIn extends PollingTrigger<DriveIn.Config> implements TriggerNo
   }
 
   @Override
+  void callWithoutPlace(TriggerHost<Config> host, GoogleClient g) throws Exception {
+    startToken(g, scope(host.config()));
+  }
+
+  private static String scope(Config c) {
+    return blank(c.driveId()) ? "" : c.driveId().strip();
+  }
+
+  @Override
   List<String> placeKeys() {
     return List.of(CURSOR);
   }
@@ -161,7 +170,7 @@ public class DriveIn extends PollingTrigger<DriveIn.Config> implements TriggerNo
     Config c = host.config();
     GoogleClient g = roundClient(host);
     Context ctx = host.context(Context.Level.NODE);
-    String scope = blank(c.driveId()) ? "" : c.driveId().strip();
+    String scope = scope(c);
     JsonNode cursor = ctx.get(CURSOR);
     if (cursor == null || !scope.equals(cursor.path("driveId").asString(""))) {
       save(ctx, startToken(g, scope), scope);

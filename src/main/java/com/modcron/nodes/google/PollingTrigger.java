@@ -46,7 +46,8 @@ import tools.jackson.databind.JsonNode;
  * first run. A place saved before this check adopts the account seen at its first check, quietly.
  * Every call of a poll is signed with the token the account was checked with ({@link RoundToken}).
  * If the account cannot be read at all (Google refuses that call: 403 or 404), the check is off for
- * that token: the place is used as before, with one info line in the node log.
+ * that token: the place is used as before, with one info line in the node log. If an account was
+ * noted before, the place is dropped then, but only if Google takes another call with that token.
  */
 abstract class PollingTrigger<C extends Record> implements TriggerNode<C>, Triggerable<C> {
   static final int DEFAULT_SECONDS = 60;
@@ -90,7 +91,8 @@ abstract class PollingTrigger<C extends Record> implements TriggerNode<C>, Trigg
           + " afresh, as on its first run; the node log has one info line and the node's alarm"
           + " names the old and new accounts until the next poll that works. A place saved before"
           + " this check adopts the account it first sees. If Google refuses to say which account"
-          + " it is, the check is off and the node log says so once.";
+          + " it is, the check is off and the node log says so once. While Google refuses every"
+          + " call, the saved place stays.";
 
   /** Node context key: {@code {id}}, the account the saved place belongs to. */
   static final String ACCOUNT = "google.account";
@@ -190,6 +192,9 @@ abstract class PollingTrigger<C extends Record> implements TriggerNode<C>, Trigg
 
   private volatile String accountId;
 
+  /** Why the account of {@link #accountToken} could not be read, in words. */
+  private volatile String accountUnreadable;
+
   /** The info line that the account cannot be read has been written. */
   private volatile boolean unreadableSaid;
 
@@ -262,6 +267,12 @@ abstract class PollingTrigger<C extends Record> implements TriggerNode<C>, Trigg
    * read: the check is then off for that token.
    */
   abstract String readAccount(GoogleClient g) throws Exception;
+
+  /**
+   * One small call that a first run could make: it uses nothing of the saved place, and Google
+   * refuses it only if this account may not use what the node watches, or refuses every call.
+   */
+  abstract void callWithoutPlace(TriggerHost<C> host, GoogleClient g) throws Exception;
 
   /**
    * The client of the poll under way: every call is signed with the token the account was checked
@@ -366,19 +377,37 @@ abstract class PollingTrigger<C extends Record> implements TriggerNode<C>, Trigg
     if (id != null && id.isBlank()) {
       id = null;
     }
-    if (id == null && !unreadableSaid) {
+    accountId = id;
+    accountToken = token;
+    accountUnreadable = why;
+    return id;
+  }
+
+  /**
+   * An account was recorded beside the place and this token's could not be read. That may be all of
+   * Google refusing for a while (a proxy, an API switched off): then the place must stay, or what
+   * changed meanwhile is lost. So a call that needs no place is tried first; if it is refused too,
+   * the poll fails with that. If it works, the refusal may just have ended: the account is read once
+   * more, and only if it still cannot be read is null given.
+   */
+  private String accountUnlessAllIsRefused(TriggerHost<C> host, String token) throws Exception {
+    accountToken = null; // not kept: the next poll reads it again
+    callWithoutPlace(
+        host, clientSource().client(host, service(host.config()), waitBetweenTries(), () -> token));
+    return account(host, token);
+  }
+
+  private void sayUnreadable(TriggerHost<C> host) {
+    if (!unreadableSaid) {
       unreadableSaid = true;
       host.log()
           .info(
               "Cannot read which account the service '"
                   + service(host.config())
                   + "' is signed in as ("
-                  + why
+                  + accountUnreadable
                   + "): the saved place is used without checking the account");
     }
-    accountId = id;
-    accountToken = token;
-    return id;
   }
 
   /**
@@ -396,11 +425,15 @@ abstract class PollingTrigger<C extends Record> implements TriggerNode<C>, Trigg
     TokenSource server = clientSource().tokens(host, service);
     String token = server.accessToken();
     String id = account(host, token);
-    roundToken = new RoundToken(host, server, token, id);
     Context ctx = host.context(Context.Level.NODE);
     JsonNode saved = ctx.get(ACCOUNT);
     String before = saved == null ? "" : saved.path("id").asString("");
+    if (id == null && !before.isEmpty()) {
+      id = accountUnlessAllIsRefused(host, token);
+    }
+    roundToken = new RoundToken(host, server, token, id);
     if (id == null) {
+      sayUnreadable(host);
       if (!before.isEmpty()) {
         // An account was recorded and this token's cannot be read (a Calendar In on another
         // calendar, signed in as an account with no primary calendar): it may be another
