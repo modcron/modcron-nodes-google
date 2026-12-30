@@ -55,7 +55,7 @@ abstract class PollingTrigger<C extends Record> implements TriggerNode<C>, Trigg
 
   /**
    * Refused sign-ins, over at least {@link ReleasedSpan#of}, before the trigger makes no more calls
-   * with the same access token (one more where that time is not over by then), counted from the last
+   * with the access token refused last (one more where that time is not over by then), counted from the last
    * poll that worked or that got past the sign-in; an outage in between says nothing of it. It is
    * the only trouble that ends in giving up, because there trying again can do harm: an account can
    * be locked after refused sign-ins. At an interval of 150 s or more the trigger does not give up.
@@ -77,9 +77,10 @@ abstract class PollingTrigger<C extends Record> implements TriggerNode<C>, Trigg
           + " service is not signed in (never, or signed out, also because Google refused to renew"
           + " its access) nothing is asked of Google, the alarm says to sign in, and the trigger"
           + " goes on by itself after that. A sign-in that Google"
-          + " refuses (401 with a fresh token too) is tried 5 times with the same access token, spread"
-          + " over 16 intervals and 331 seconds (about 21 minutes with 60 seconds); then the trigger makes no more calls"
-          + " with it, as more tries could lock the account, and the alarm stays. A new access token is"
+          + " refuses (401 with a fresh token too) is tried 5 times, spread over 16 intervals and 331"
+          + " seconds (about 21 minutes with 60 seconds); then the trigger makes no more calls with"
+          + " the access token that was refused, as more tries could lock the account, and the alarm"
+          + " stays. A new access token is"
           + " tried once, so after a new sign-in the trigger goes on by itself, and a token that the"
           + " server renews costs one more try. At an interval of 150 seconds or more it does not stop: it"
           + " tries at every interval, and the alarm says so. If the node's context"

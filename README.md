@@ -73,7 +73,7 @@ on by itself once the trouble is over. Every try has a warn line; while the serv
 | **Google answers "not now"**: 429 or a rate-limit 403, any 5xx, 408, 409, 423, 425, an answer that is not JSON, or an error the trigger does not know | 15 minutes, or as long as Google asks (`Retry-After`) up to that | "Gmail In has had no usable answer from Google since 01:02 UTC (...); still retrying" |
 | **An operator must change something**: 403 (no rights, or a sign-in without the access), 404, 400 and other refusals; or a setting cannot be used (no service chosen, a label that does not exist) | 5 minutes | "Google refused access: give the account ... rights ...", or "Google refuses what this node asks for: check its settings ..." |
 | **The service is not signed in**: never, or signed out, also because Google refused to renew its access; nothing is asked of Google | the normal interval | "Google is not signed in: open the service 'x' in Settings › Services and press Sign in. The trigger goes on by itself after that." |
-| **The sign-in is refused**: 401 with a fresh token too | one interval, then 5 intervals and 110 seconds; after 5 refusals of the same access token **no more calls with it** | "The service 'x' may need signing in again: ...", then "Google refused the sign-in 5 times. Sign the service 'x' in again in Settings › Services; the trigger then goes on by itself." |
+| **The sign-in is refused**: 401 with a fresh token too | one interval, then 5 intervals and 110 seconds; after 5 refusals **no more calls with the access token that was refused** | "The service 'x' may need signing in again: ...", then "Google refused the sign-in 5 times. Sign the service 'x' in again in Settings › Services; the trigger then goes on by itself." |
 
 More tries of a refused sign-in could lock the account. The 5 tries are spread over 16 intervals and 331 seconds (about
 21 minutes with 60 seconds), as long as Google 0.5.5 went on trying. An outage in between does not start the count again; a poll that
@@ -81,7 +81,7 @@ works does, and so does an answer that got past the sign-in. At every scheduled 
 looks whether the server has a new access token, without asking Google. A new one is tried once: after a new sign-in the
 trigger goes on by itself, with no reset, and a token that the server renewed by itself (about every hour) costs one more
 try. If that is refused too, nothing new is said, and the alarm stays. After it stops the node still shows as Enabled. A
-reset, a deploy that changes the node, a disable and enable or a server restart starts the 5 tries anew. **At an interval of 150 seconds or more
+reset, a deploy that changes the node, a disable and enable or a server restart starts the 5 tries anew, and a poll by hand that works ends the stop. **At an interval of 150 seconds or more
 the trigger does not stop:** it tries at every interval, its alarm says "The sign-in at Google is still being refused; the
 trigger tries again every ...", and the log says so once. An outage has one error line in the node log when it begins or its cause
 changes, and one info line when it ends ("... reached Google again after 42 minutes").
