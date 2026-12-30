@@ -62,7 +62,7 @@ off after that. It is dropped only if Google takes another call with that token,
 Google refuses that call too, it refuses more than the account: the poll fails, and the place stays. Gmail and Calendar
 give an address, which can change (a renamed account): the trigger then starts afresh once.
 
-Only a refused sign-in ends a trigger's polling. After any other failed poll it keeps its saved place, so that what came
+Only a refused sign-in makes a trigger stop calling Google. After any other failed poll it keeps its saved place, so that what came
 in meanwhile is sent when a poll works again, keeps the node's alarm raised and tries again for ever, after 2, 4, 8 ...
 seconds up to a longest wait, skipping the scheduled polls in between (an interval longer than the wait wins). It goes
 on by itself once the trouble is over. Every try has a warn line; while the service is not signed in, only the first.
@@ -73,12 +73,17 @@ on by itself once the trouble is over. Every try has a warn line; while the serv
 | **Google answers "not now"**: 429 or a rate-limit 403, any 5xx, 408, 409, 423, 425, an answer that is not JSON, or an error the trigger does not know | 15 minutes, or as long as Google asks (`Retry-After`) up to that | "Gmail In has had no usable answer from Google since 01:02 UTC (...); still retrying" |
 | **An operator must change something**: 403 (no rights, or a sign-in without the access), 404, 400 and other refusals; or a setting cannot be used (no service chosen, a label that does not exist) | 5 minutes | "Google refused access: give the account ... rights ...", or "Google refuses what this node asks for: check its settings ..." |
 | **The service is not signed in**: never, or signed out, also because Google refused to renew its access; nothing is asked of Google | the normal interval | "Google is not signed in: open the service 'x' in Settings › Services and press Sign in. The trigger goes on by itself after that." |
-| **The sign-in is refused**: 401 with a fresh token too | the normal interval, 5 times; then the trigger **stops polling** | "The service 'x' may need signing in again: ...", then "Polling has stopped: Google refused the sign-in 5 times. Sign the service 'x' in again, then reset the node." |
+| **The sign-in is refused**: 401 with a fresh token too | one interval, then 5 intervals and 110 s; after 5 refusals of the same access token **no more calls with it** | "The service 'x' may need signing in again: ...", then "Google refused the sign-in 5 times. Sign the service 'x' in again in Settings › Services; the trigger then goes on by itself." |
 
-More tries of a refused sign-in could lock the account. An outage in between does not start the count of 5 again; a poll
-that works does, and so does an answer that got past the sign-in. After it stops polling the node still shows as Enabled, and
-its alarm stays. Sign the service in, then reset the node; a changed deploy, a disable and enable, a server restart or a
-poll by hand that works start it again too. An outage has one error line in the node log when it begins or its cause
+More tries of a refused sign-in could lock the account. The 5 tries are spread over 16 intervals and 331 s (21 min 31 s at
+an interval of 60 s), as long as Google 0.5.5 went on trying. An outage in between does not start the count again; a poll that
+works does, and so does an answer that got past the sign-in. At every scheduled poll, also between two tries, the trigger
+looks whether the server has a new access token, without asking Google. A new one is tried once: after a new sign-in the
+trigger goes on by itself, with no reset, and a token that the server renewed by itself (about every hour) costs one more
+try. If that is refused too, nothing new is said, and the alarm stays. After it stops the node still shows as Enabled. A
+reset, a changed deploy, a disable and enable or a server restart starts the 5 tries anew. **At an interval of 150 s or more
+the trigger does not stop:** it tries at every interval, its alarm says "The sign-in at Google is still being refused; the
+trigger tries again every ...", and the log says so once. An outage has one error line in the node log when it begins or its cause
 changes, and one info line when it ends ("... reached Google again after 42 minutes").
 
 **The node's context is full** (the share set by `modcron.context.memory`; the engine refuses a write that would grow

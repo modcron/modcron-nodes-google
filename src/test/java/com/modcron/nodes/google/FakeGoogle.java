@@ -102,7 +102,13 @@ class FakeGoogle implements AutoCloseable {
   /** The server has no sign-in for the service: the polls of a trigger get no token. */
   volatile boolean signedOut;
 
+  /** The server cannot renew the access token for now. */
+  volatile boolean noToken;
+
   private String pollToken() throws com.modcron.node.NodeError {
+    if (noToken) {
+      throw new TokenUnavailable(new com.modcron.node.NodeError("The token address is down"));
+    }
     if (signedOut) {
       throw new com.modcron.node.NeedsSigningIn("acc", Accounts.notSignedIn("acc"));
     }

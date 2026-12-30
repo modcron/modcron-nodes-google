@@ -99,12 +99,12 @@ class PollerMatrixTest {
     /** An operator must change something: as an outage, in words that say so. */
     OPERATOR,
     /**
-     * The sign-in is refused: the alarm at once, no poll after the 5th, no crash; when it clears,
-     * a reset starts it again and the alarm ends.
+     * The sign-in is refused: the alarm at once, no crash, fewer tries than ticks; when it clears,
+     * the next try works and the alarm ends.
      */
     SIGN_IN,
     /** Not signed in: the alarm at once, no crash, never stops; after a sign-in it goes on by itself. */
-    SIGNED_OUT,
+    NOT_SIGNED_IN,
     /** Disabled: nothing happens; after enabling, the item is sent. */
     DISABLED,
     /** The first run cannot reach Google: alarm, no crash; when it clears, it starts. */
@@ -341,11 +341,6 @@ class PollerMatrixTest {
         if (c.disable) {
           h.enable();
         }
-        if (c.expect == Expect.SIGN_IN) {
-          h.restart(); // it has given up: only a start of the node polls again
-          h.advance(Duration.ZERO);
-          settle(h);
-        }
         for (int i = 0; i < 3; i++) {
           h.advance(Duration.ofMinutes(15)); // past any back-off
           settle(h);
@@ -465,7 +460,7 @@ class PollerMatrixTest {
       cases.add(
           new Case(t, "cursor call -> 200 not JSON", Expect.OUTAGE)
               .cursor(s -> new Answer(200, "<html>", Map.of("Content-Type", "text/html"))));
-      cases.add(new Case(t, "token: NeedsSigningIn", Expect.SIGNED_OUT).token());
+      cases.add(new Case(t, "token: NeedsSigningIn", Expect.NOT_SIGNED_IN).token());
       cases.add(new Case(t, "token: refresh cannot reach Google", Expect.OUTAGE).refresh());
       cases.add(new Case(t, "disabled while item arrives", Expect.DISABLED).disabled());
       // "first run 403" is left out: NodeHarness refuses a trigger that fails before its start
@@ -547,13 +542,13 @@ class PollerMatrixTest {
         assertThat(d.crashes()).as(what).isZero();
         assertThat(o.pluginAlarmDuring())
             .as(what)
-            .startsWith("Polling has stopped: Google refused the sign-in 5 times. Sign the service");
+            .matches("(?s)The service '.*' may need signing in again: .*");
         assertThat(o.emittedDuring()).as(what).isZero();
         assertThat(a.status()).as(what).isEqualTo(NodeStatus.ENABLED);
         assertThat(o.alarmAfter()).as(what).isFalse();
         assertThat(o.emitted()).as(what).containsExactly("new1");
       }
-      case SIGNED_OUT -> {
+      case NOT_SIGNED_IN -> {
         assertThat(d.status()).as(what).isEqualTo(NodeStatus.ENABLED);
         assertThat(d.crashes()).as(what).isZero();
         assertThat(o.pluginAlarmDuring())

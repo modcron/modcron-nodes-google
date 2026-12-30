@@ -31,16 +31,7 @@ class FakeGmail {
     this.google = google;
     labels.add(label("INBOX", "INBOX"));
     labels.add(label("Label_7", "Invoices"));
-    google.on(
-        "GET",
-        P + "/profile",
-        s ->
-            Answer.ok(
-                "{\"emailAddress\":"
-                    + J.writeValueAsString(google.account)
-                    + ",\"historyId\":\""
-                    + historyId
-                    + "\"}"));
+    google.on("GET", P + "/profile", this::profile);
     google.on("GET", P + "/labels", s -> Answer.ok("{\"labels\":" + labels + "}"));
     google.on("GET", P + "/messages", this::list);
     google.on("GET", P + "/messages/[^/]+", this::get);
@@ -194,6 +185,15 @@ class FakeGmail {
     return m == null
         ? Answer.error(404, "NOT_FOUND", "Requested entity was not found.")
         : Answer.ok(m.toString());
+  }
+
+  Answer profile(FakeGoogle.Seen s) {
+    return Answer.ok(
+                "{\"emailAddress\":"
+                    + J.writeValueAsString(google.account)
+                    + ",\"historyId\":\""
+                    + historyId
+                    + "\"}");
   }
 
   Answer history(FakeGoogle.Seen s) {

@@ -794,53 +794,6 @@ class GmailInTest {
     assertThat(h.failures).isEmpty();
   }
 
-  /**
-   * More tries could lock the account, so a refused sign-in ends the polling after 5, without
-   * failing the trigger: Modcron would start a failed one again, which would sign in again.
-   */
-  @Test
-  void a401RaisesTheAlarmAtOnceAndEndsThePollingAfterFive() throws Exception {
-    var h = host(config("INBOX", null, "from-now", false));
-    h.recordFailures = true;
-    node.tick(h);
-    var refused = new java.util.concurrent.atomic.AtomicBoolean(true);
-    fake.on(
-        "GET",
-        FakeGmail.P + "/history",
-        s ->
-            refused.get()
-                ? FakeGoogle.Answer.error(401, "UNAUTHENTICATED", "Invalid Credentials")
-                : FakeGoogle.Answer.ok("{\"historyId\":\"" + mail.historyId + "\"}"));
-    node.tick(h);
-    assertThat(h.alarm)
-        .isEqualTo(
-            "The service 'acc' may need signing in again: Google error 401 UNAUTHENTICATED:"
-                + " Invalid Credentials");
-    // A fresh token was asked for and tried once before.
-    assertThat(fake.seen("GET", FakeGmail.P + "/history")).hasSize(2);
-    for (int i = 2; i < PollingTrigger.GIVE_UP_AFTER; i++) {
-      node.tick(h); // at the normal interval: no back-off
-    }
-    assertThat(h.alarm).startsWith("The service 'acc' may need");
-    node.tick(h);
-    String stopped =
-        "Polling has stopped: Google refused the sign-in 5 times. Sign the service 'acc' in again,"
-            + " then reset the node. (Google error 401 UNAUTHENTICATED: Invalid Credentials)";
-    assertThat(h.alarm).isEqualTo(stopped);
-    int calls = fake.seen("GET", FakeGmail.P + "/history").size();
-    h.advance(java.time.Duration.ofHours(1));
-    node.tick(h);
-    assertThat(fake.seen("GET", FakeGmail.P + "/history")).hasSize(calls);
-    assertThat(h.alarm).isEqualTo(stopped);
-    assertThat(h.failures).isEmpty();
-    refused.set(false);
-    node.trigger(h, null); // a poll by hand that works starts the polling again
-    assertThat(h.alarm).isNull();
-    calls = fake.seen("GET", FakeGmail.P + "/history").size();
-    node.tick(h);
-    assertThat(fake.seen("GET", FakeGmail.P + "/history")).hasSizeGreaterThan(calls);
-  }
-
   /** An outage says nothing of the sign-in; an answer that got past it does. */
   @Test
   void anOutageKeepsTheCountOfRefusedSignInsAndAnyOtherAnswerStartsItAgain() throws Exception {
@@ -861,7 +814,7 @@ class GmailInTest {
     assertThat(h.alarm).startsWith("The service 'acc' may need signing in again");
     code[0] = 401;
     node.tick(h);
-    assertThat(h.alarm).startsWith("Polling has stopped");
+    assertThat(h.alarm).startsWith("Google refused the sign-in 5 times");
   }
 
   @Test
@@ -929,17 +882,20 @@ class GmailInTest {
         "GET",
         FakeGmail.P + "/history",
         s -> FakeGoogle.Answer.error(401, "UNAUTHENTICATED", "no"));
+    java.time.Duration longerThanAnyWait = java.time.Duration.ofMinutes(7);
     for (int i = 1; i < PollingTrigger.GIVE_UP_AFTER; i++) {
       node.tick(h);
+      h.advance(longerThanAnyWait);
     }
     fake.signedOut = true;
     for (int i = 0; i < PollingTrigger.GIVE_UP_AFTER; i++) {
       node.tick(h);
+      h.advance(longerThanAnyWait);
     }
     assertThat(h.alarm).startsWith("Google is not signed in");
     fake.signedOut = false;
     node.tick(h); // the 5th refusal
-    assertThat(h.alarm).startsWith("Polling has stopped: Google refused the sign-in 5 times.");
+    assertThat(h.alarm).startsWith("Google refused the sign-in 5 times.");
   }
 
   /** The wait of an outage does not hold up the first poll after a sign-in. */
@@ -1092,7 +1048,7 @@ class GmailInTest {
     assertThat(PollingTrigger.trouble(new BadSetting("whatever"))).isEqualTo(operator);
     // By type, never by the words (core's NeedsSigningIn).
     assertThat(PollingTrigger.trouble(new com.modcron.node.NeedsSigningIn("acc", "whatever")))
-        .isEqualTo(PollingTrigger.Trouble.SIGNED_OUT);
+        .isEqualTo(PollingTrigger.Trouble.NOT_SIGNED_IN);
     assertThat(
             PollingTrigger.trouble(
                 new TokenUnavailable(
