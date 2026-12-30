@@ -383,6 +383,10 @@ class GoogleClientTest {
     for (String bad :
         List.of(
             "https://x.googleapis.com/a/..;/b",
+            "https://x.googleapis.com/a/..%3b/b",
+            "https://x.googleapis.com/a/%2e.%3Bx=1/b",
+            "https://x.googleapis.com/a/..:/b",
+            "https://x.googleapis.com/a/..%3A/b",
             "https://x.googleapis.com/a/.;x=1/b",
             "https://x.googleapis.com/a/%2e%2E;/b",
             "https://x.googleapis.com/a%2f..%2fb",

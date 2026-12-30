@@ -330,7 +330,7 @@ public final class GoogleClient {
    * The one check before the sign-in token is sent, for every Google node: the address must parse,
    * be https on port 443 with no user info, have a host on the allow-list (googleapis.com and its
    * subdomains), and have no {@code .} or {@code ..} path segment (also written {@code %2e}, with
-   * {@code ;...} after it, or between encoded slashes {@code %2f}/{@code %5c}). Used for every
+   * {@code ;...} or {@code :...} after it, these also encoded, or between encoded slashes {@code %2f}/{@code %5c}). Used for every
    * signed call, for a redirect before it is signed, for Google API Request's address and for an
    * upload session's address. The error names the address, never the token.
    *
@@ -380,9 +380,9 @@ public final class GoogleClient {
     // encoded / is a real part of some ids (a Sheets tab named Q1/Q2 in a range).
     String split = path.replaceAll("(?i)%2f|%5c", "/").replace('\\', '/');
     for (String segment : split.split("/", -1)) {
-      // A server may treat what follows ; as parameters (/..;/ is ..): compare what is before it.
-      int semi = segment.indexOf(';');
-      String s = (semi < 0 ? segment : segment.substring(0, semi)).replaceAll("(?i)%2e", ".");
+      // A server may treat what follows ; or : as parameters (/..;/ is ..), also when they are
+      // percent-encoded, as it may decode first: compare what is before them.
+      String s = segment.replaceAll("(?i)%2e", ".").replaceFirst("(?i)(;|:|%3b|%3a).*", "");
       if (s.equals(".") || s.equals("..")) {
         return s;
       }
