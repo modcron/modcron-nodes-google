@@ -307,6 +307,28 @@ class PollingTriggerScheduleTest {
         });
   }
 
+  /** A service coming back often answers 503 at first: that must not wait as hours of nothing did. */
+  @Test
+  void theFirstNotNowAfterALongTimeWithoutAnAnswerIsTriedAgainSoon() {
+    var p = new Scripted();
+    p.every = Duration.ofSeconds(5);
+    p.thrown = new NoAnswer("no line", null);
+    var h = new TestHost<>(new Every(5));
+    h.clock = Clock.fixed(Instant.EPOCH, ZoneOffset.UTC);
+    for (int i = 0; i < 60 * 12; i++) { // an hour
+      p.tick(h);
+      h.advance(p.every);
+    }
+    p.thrown = new GoogleException(503, "UNAVAILABLE", null, "x");
+    int before = p.polls;
+    while (p.polls == before) {
+      p.tick(h);
+      h.advance(p.every);
+    }
+    p.tick(h);
+    assertThat(p.polls).as("the next tick polls").isEqualTo(before + 2);
+  }
+
   /** The alarm names the present cause; one cause, whose words hold a new number, is one alarm. */
   @Test
   void theAlarmOfAnOutageFollowsItsCause() {

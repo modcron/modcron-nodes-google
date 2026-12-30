@@ -893,6 +893,33 @@ class GmailInTest {
     assertThat(h.failures).isEmpty();
   }
 
+  /** A 403 got past the sign-in, so the refusals before it say nothing of the ones after. */
+  @Test
+  void anAccountWithoutRightsStartsTheCountOfRefusedSignInsAgain() throws Exception {
+    var h = host(config("INBOX", null, "from-now", false));
+    node.tick(h);
+    int[] code = {0};
+    fake.on(
+        "GET",
+        FakeGmail.P + "/history",
+        s -> FakeGoogle.Answer.error(code[0], "X", "answer " + code[0]));
+    for (int next : new int[] {401, 401, 401, 401, 403, 401}) {
+      code[0] = next;
+      node.tick(h);
+      h.advance(PollingTrigger.MAX_OUTAGE_WAIT);
+    }
+    assertThat(h.alarm).startsWith("The service 'acc' may need signing in again");
+  }
+
+  @Test
+  void theSubjectOfASkippedMailIsOneLineInTheAlarm() throws Exception {
+    var h = host(config("INBOX", null, "from-now", false));
+    node.tick(h);
+    mail.add("a@x.com", "two\r\n lines\u0007 here", "x".repeat(8_000_000), "INBOX");
+    node.tick(h);
+    assertThat(h.alarm).contains(" \"two lines here\": it is not sent");
+  }
+
   @Test
   void a403NamesBothCausesInTheAlarmAndNeverStopsTheTrigger() throws Exception {
     var h = host(config("INBOX", null, "from-now", false));

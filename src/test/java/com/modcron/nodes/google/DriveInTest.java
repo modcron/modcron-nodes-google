@@ -240,8 +240,10 @@ class DriveInTest {
     assertThat(got(h)).containsExactly("a:created");
   }
 
-  @Test
-  void aTokenGoogleNoLongerTakesStartsAgainFromNow() throws Exception {
+  @ParameterizedTest(name = "status {0}")
+  @ValueSource(ints = {400, 404})
+  void aTokenGoogleNoLongerTakesStartsAgainFromNow(int status) throws Exception {
+    refusal = status;
     var h = new TestHost<>(cfg(null, false));
     node.pollOnce(h);
     changes.add(change("lost", "p", false, T1, T1));
