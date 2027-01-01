@@ -324,7 +324,7 @@ class GoogleApiRequestTest {
     assertThat(fake.seen.getFirst().body()).isEmpty();
   }
 
-  // ------------------------------------------------ templates in the address
+  // templates in the address
 
   static String pj(String key, String value) {
     return J.createObjectNode().put(key, value).toString();

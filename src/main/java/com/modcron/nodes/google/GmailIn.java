@@ -532,7 +532,7 @@ public class GmailIn extends PollingTrigger<GmailIn.Config> implements TriggerNo
     return e instanceof RuntimeException ? "it cannot be read as a mail" : null;
   }
 
-  // ------------------------------------------------------------ the cursor
+  // the cursor
 
   /**
    * Moves the saved place to {@code historyId}, with the mail found up to there still to send. The

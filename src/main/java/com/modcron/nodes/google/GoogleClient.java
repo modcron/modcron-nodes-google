@@ -202,7 +202,7 @@ public final class GoogleClient {
     return all;
   }
 
-  // ------------------------------------------------------------------ internals
+  // internals
 
   /** What came back, with the body read up to the limit. */
   private record Raw(int status, Map<String, List<String>> headers, byte[] body) {

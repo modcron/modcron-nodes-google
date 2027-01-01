@@ -226,7 +226,7 @@ public class CalendarIn extends PollingTrigger<CalendarIn.Config>
     }
   }
 
-  // ------------------------------------------------------------------ changes
+  // changes
 
   /**
    * A list of every event of the calendar, deleted ones too: the full sync. Google gives a sync
@@ -435,7 +435,7 @@ public class CalendarIn extends PollingTrigger<CalendarIn.Config>
     ctx.set(CURSOR, n);
   }
 
-  // -------------------------------------------------------------- before start
+  // before start
 
   private void beforeStart(TriggerHost<Config> host, GoogleClient g) throws Exception {
     Config c = host.config();
@@ -495,7 +495,7 @@ public class CalendarIn extends PollingTrigger<CalendarIn.Config>
     return null;
   }
 
-  // ------------------------------------------------------------------ context
+  // context
 
   /**
    * What was sent whose note in node context was refused (the context was full), by key: kept here,

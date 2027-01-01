@@ -311,7 +311,7 @@ public class Gmail implements ProcessNode<Gmail.Config> {
     return Outputs.to("out", out);
   }
 
-  // ----------------------------------------------------------------- operations
+  // operations
 
   private Message list(GoogleClient g, Config c, Message in) throws NodeError {
     int limit = c.limit() == null ? 50 : Math.max(0, c.limit());
@@ -625,7 +625,7 @@ public class Gmail implements ProcessNode<Gmail.Config> {
     return Support.put(in, c.resultPath(), g.json(Req.of("POST", API + "/labels").json(body)));
   }
 
-  // -------------------------------------------------------------------- helpers
+  // helpers
 
   static JsonNode fetch(GoogleClient g, String id) throws NodeError {
     return GmailParse.parse(g.json(Req.get(API + "/messages/" + enc(id)).param("format", "full")));
