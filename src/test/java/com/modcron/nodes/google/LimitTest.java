@@ -7,7 +7,7 @@ import com.modcron.kit.testing.SmallHeap;
 import org.junit.jupiter.api.Test;
 
 /**
- * The limit test: on the smallest server (a 128 MB heap, working memory as a server sizes it), the
+ * The limit test: on a small server (a 128 MB heap, working memory as a server sizes it), the
  * files Google nodes put on the message as attachments: Google Drive's download of a file of the 50
  * MB a download may be, and Gmail's attachments given as base64url text in an answer just under
  * the same 50 MB (37 MB decoded), alone and two at once, end in the files or in words, never an
